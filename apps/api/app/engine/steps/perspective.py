@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from app.core.errors import StepExecutionError
-from app.db.enums import ErrorCategory, RunType, StepName
+from app.db.enums import ErrorCategory, EvidenceSourceType, RunType, StepName
 from app.engine.store import EvidenceDraft, FindingDraft, RunRecord
 from app.llm.deepseek import LLMClient
 from app.llm.prompts import (
     build_citation_repair_messages,
+    build_figure_vision_messages,
     build_gap_reflection_messages,
     build_perspective_messages,
 )
@@ -25,13 +27,19 @@ from app.retrieval.cninfo import (
 )
 from app.retrieval.guards import canonicalize_url, looks_like_spam_hit
 from app.retrieval.html_parser import parse_html
-from app.retrieval.models import ParsedDoc
+from app.retrieval.models import ParsedDoc, ParsedExcerpt
 from app.retrieval.pdf_parser import parse_pdf
 from app.retrieval.policy import build_channel_policy, select_with_authoritative_quota
 from app.retrieval.safe_fetcher import FetchedDoc, FetchError, FetchPolicy, safe_fetch
 from app.retrieval.search_tavily import Searcher, SearchHit, SearchQuery
-from app.schemas.llm_io import GapReflectionOutput, PerspectiveDraftOutput
+from app.schemas.llm_io import (
+    FigureInsightOutput,
+    GapReflectionOutput,
+    PerspectiveDraftOutput,
+)
 from app.storage.artifact_store import ArtifactStore
+
+logger = logging.getLogger(__name__)
 
 FetcherFn = Callable[[str], Awaitable[FetchedDoc]]
 
@@ -172,7 +180,7 @@ def _validate_and_backfill(
                         source_location=ex.source_location,
                         quoted_text=ex.text,  # verbatim backfill — LLM never writes quotes
                         snapshot_sha=doc.snapshot_sha,
-                        figure_sha=None,
+                        figure_sha=ex.figure_sha,
                     )
                 )
             ev_local = ev_index_by_pair[pair]
@@ -198,15 +206,108 @@ def _validate_and_backfill(
     return evidences, findings, errors
 
 
+async def _enrich_pdf_figures(
+    parsed: ParsedDoc,
+    *,
+    perspective: str,
+    llm: LLMClient,
+    vision_model: str,
+    max_quote_chars: int,
+    remaining_budget: int,
+    usages: list[Usage],
+) -> tuple[ParsedDoc, int, int]:
+    """Run on-demand VLM reading on cropped PDF figures within remaining perspective budget."""
+    if not parsed.figures or remaining_budget <= 0:
+        return parsed, 0, 0
+
+    excerpts = list(parsed.excerpts)
+    next_idx = (max(ex.excerpt_index for ex in excerpts) + 1) if excerpts else 0
+    md_parts = [parsed.markdown] if parsed.markdown else []
+    analyzed = 0
+    kept = 0
+
+    for fig in parsed.figures:
+        if analyzed >= remaining_budget or len(excerpts) >= 45:
+            break
+        analyzed += 1
+        msgs = build_figure_vision_messages(
+            image_bytes=fig.png_bytes,
+            doc_title=parsed.title,
+            page_num=fig.page_num,
+            perspective=perspective,
+            caption_hint=fig.caption_hint,
+        )
+        try:
+            insight, usage = await llm.complete_json(vision_model, msgs, FigureInsightOutput)
+            usages.append(usage)
+        except Exception as exc:
+            logger.warning(
+                "VLM figure read skipped for %s p.%d fig.%d: %s",
+                parsed.url,
+                fig.page_num,
+                fig.figure_index,
+                exc,
+            )
+            continue
+
+        if not insight.is_meaningful_chart or not insight.summary.strip():
+            continue
+
+        metrics_part = (
+            "；关键指标：" + "、".join(m.strip() for m in insight.key_metrics[:4] if m.strip())
+            if insight.key_metrics
+            else ""
+        )
+        title_part = f"【图表：{insight.title.strip()}】" if insight.title.strip() else "【图表】"
+        combined = " ".join(f"{title_part}{insight.summary.strip()}{metrics_part}".split())
+        bounded_text = combined[:max_quote_chars].strip()
+        if len(bounded_text) < 12:
+            continue
+
+        loc = f"p.{fig.page_num} figure {fig.figure_index}"
+        excerpts.append(
+            ParsedExcerpt(
+                excerpt_index=next_idx,
+                text=bounded_text,
+                source_type=EvidenceSourceType.PDF_FIGURE,
+                source_location=loc,
+                figure_sha=fig.sha256,
+            )
+        )
+        md_parts.append(f"<!-- {loc} -->\n{bounded_text}")
+        next_idx += 1
+        kept += 1
+
+    if kept == 0:
+        return parsed, analyzed, 0
+
+    enriched = replace(
+        parsed,
+        markdown="\n\n".join(md_parts).strip(),
+        excerpts=tuple(excerpts),
+    )
+    return enriched, analyzed, kept
+
+
 async def _fetch_and_parse_hits(
     hits: list[SearchHit],
     *,
     fetch_fn: FetcherFn,
     seen_canon_urls: set[str],
-) -> tuple[list[ParsedDoc], list[str], int]:
+    perspective: str,
+    llm: LLMClient,
+    artifact_store: ArtifactStore | None,
+    vision_model: str,
+    vision_budget_remaining: int,
+    max_quote_chars: int,
+    usages: list[Usage],
+) -> tuple[list[ParsedDoc], list[str], int, int, int]:
     parsed_docs: list[ParsedDoc] = []
     fetch_errors: list[str] = []
     cninfo_parsed = 0
+    vision_analyzed_total = 0
+    vision_kept_total = 0
+    remaining = max(0, vision_budget_remaining)
 
     for hit in hits:
         canon = canonicalize_url(hit.url)
@@ -217,13 +318,34 @@ async def _fetch_and_parse_hits(
             fetched = await fetch_fn(hit.url)
             hint_date = _parse_iso_date(hit.published_date)
             if fetched.is_pdf:
+                per_doc_fig_cap = min(2, remaining) if artifact_store is not None else 0
                 parsed = await asyncio.to_thread(
                     parse_pdf,
                     fetched,
                     fallback_title=hit.title,
                     fallback_date=hint_date if hit.channel == "CNINFO" else None,
                     fallback_publisher=hit.publisher_hint,
+                    artifact_store=artifact_store,
+                    max_figures=per_doc_fig_cap,
                 )
+                if parsed.figures and remaining > 0:
+                    parsed, analyzed, kept = await _enrich_pdf_figures(
+                        parsed,
+                        perspective=perspective,
+                        llm=llm,
+                        vision_model=vision_model,
+                        max_quote_chars=max_quote_chars,
+                        remaining_budget=remaining,
+                        usages=usages,
+                    )
+                    remaining = max(0, remaining - analyzed)
+                    vision_analyzed_total += analyzed
+                    vision_kept_total += kept
+                if not parsed.excerpts:
+                    fetch_errors.append(
+                        f"{hit.url}: PDF yielded no readable text or meaningful charts."
+                    )
+                    continue
             else:
                 parsed = parse_html(fetched, fallback_title=hit.title)
             parsed_docs.append(parsed)
@@ -232,7 +354,7 @@ async def _fetch_and_parse_hits(
         except (FetchError, StepExecutionError) as exc:
             fetch_errors.append(f"{hit.url}: {exc}")
 
-    return parsed_docs, fetch_errors, cninfo_parsed
+    return parsed_docs, fetch_errors, cninfo_parsed, vision_analyzed_total, vision_kept_total
 
 
 async def run_perspective_step(
@@ -252,6 +374,8 @@ async def run_perspective_step(
     llm_cfg = cfg.get("llm") or {}
     model = llm_cfg.get("text_model", "deepseek-v4-pro")
     fast_model = llm_cfg.get("fast_model") or llm_cfg.get("vision_model") or model
+    vision_model = llm_cfg.get("vision_model") or fast_model
+    vision_budget = max(0, int(llm_cfg.get("vision_budget_per_perspective", 2)))
     max_quote_chars = int(retrieval_cfg.get("max_quote_chars", 200))
     max_reflection_rounds = int(retrieval_cfg.get("max_reflection_rounds", 1))
     cninfo_enabled = bool(retrieval_cfg.get("cninfo_enabled", True))
@@ -330,20 +454,33 @@ async def run_perspective_step(
             f"No search results returned for perspective {perspective}.",
         )
 
-    # 2. Round-1 safe fetch + parse (CPU PDF parsing offloaded to worker thread)
+    # 2. Round-1 safe fetch + parse (CPU PDF parsing + optional figure cropping & VLM)
     async def _default_fetch(url: str) -> FetchedDoc:
         return await safe_fetch(url, policy=FetchPolicy(), artifact_store=artifact_store)
 
     fetch_fn = fetcher or _default_fetch
     seen_canon_urls: set[str] = set()
-    parsed_docs, fetch_errors, cninfo_parsed = await _fetch_and_parse_hits(
+    usages: list[Usage] = []
+    (
+        parsed_docs,
+        fetch_errors,
+        cninfo_parsed,
+        vision_analyzed,
+        vision_kept,
+    ) = await _fetch_and_parse_hits(
         merged_hits,
         fetch_fn=fetch_fn,
         seen_canon_urls=seen_canon_urls,
+        perspective=perspective,
+        llm=llm,
+        artifact_store=artifact_store,
+        vision_model=vision_model,
+        vision_budget_remaining=vision_budget,
+        max_quote_chars=max_quote_chars,
+        usages=usages,
     )
 
     # 3. Optional 1-round Gap Reflection & targeted follow-up search (node-DeepResearch pattern)
-    usages: list[Usage] = []
     reflection_triggered = False
     missing_aspects: list[str] = []
     followup_queries: list[str] = []
@@ -415,11 +552,26 @@ async def run_perspective_step(
                     max_total=4,
                     authoritative_quota=2,
                 )
-                extra_docs, extra_errs, _ = await _fetch_and_parse_hits(
+                (
+                    extra_docs,
+                    extra_errs,
+                    _,
+                    extra_v_analyzed,
+                    extra_v_kept,
+                ) = await _fetch_and_parse_hits(
                     fu_merged,
                     fetch_fn=fetch_fn,
                     seen_canon_urls=seen_canon_urls,
+                    perspective=perspective,
+                    llm=llm,
+                    artifact_store=artifact_store,
+                    vision_model=vision_model,
+                    vision_budget_remaining=max(0, vision_budget - vision_analyzed),
+                    max_quote_chars=max_quote_chars,
+                    usages=usages,
                 )
+                vision_analyzed += extra_v_analyzed
+                vision_kept += extra_v_kept
                 parsed_docs.extend(extra_docs)
                 fetch_errors.extend(extra_errs)
                 followup_docs_added = len(extra_docs)
@@ -480,6 +632,8 @@ async def run_perspective_step(
             "sources_skipped": len(fetch_errors),
             "cninfo_hits": len(cninfo_hits),
             "cninfo_docs_parsed": cninfo_parsed,
+            "vision_figures_analyzed": vision_analyzed,
+            "vision_figures_kept": vision_kept,
             "reflection_triggered": reflection_triggered,
             "reflection_missing_aspects": missing_aspects,
             "followup_queries": followup_queries,

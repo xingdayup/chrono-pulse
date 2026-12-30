@@ -146,3 +146,14 @@ class ClarifyDecisionOutput(BaseModel):
     window_end: Annotated[date | None, BeforeValidator(_coerce_optional_date)] = None
     clarifying_question: str | None = None
     reason: Annotated[str, BeforeValidator(_coerce_optional_str)] = Field(default="")
+
+
+class FigureInsightOutput(BaseModel):
+    is_meaningful_chart: bool
+    title: Annotated[str, BeforeValidator(_coerce_optional_str)] = Field(
+        default="", max_length=200
+    )
+    summary: Annotated[str, BeforeValidator(_coerce_optional_str)] = Field(
+        default="", max_length=400
+    )
+    key_metrics: list[str] = Field(default_factory=list)
