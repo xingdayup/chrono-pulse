@@ -1,5 +1,6 @@
 import { getAdminToken } from "@/lib/session";
 import type {
+  AdminConflict,
   AdminSettingsResponse,
   PublicReportDetail,
   PublicReportSummary,
@@ -103,4 +104,8 @@ export async function fetchAdminReport(reportId: number): Promise<ReportAdminDet
 
 export async function fetchAdminSettings(): Promise<AdminSettingsResponse> {
   return apiFetchAdmin<AdminSettingsResponse>("/api/admin/settings");
+}
+
+export async function fetchAdminConflicts(): Promise<AdminConflict[]> {
+  return apiFetchAdmin<AdminConflict[]>("/api/admin/conflicts");
 }

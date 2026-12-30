@@ -50,7 +50,7 @@ class DraftFinding(BaseModel):
 
 
 class PerspectiveDraftOutput(BaseModel):
-    findings: list[DraftFinding] = Field(min_length=1)
+    findings: list[DraftFinding] = Field(default_factory=list)
 
 
 class GapReflectionOutput(BaseModel):

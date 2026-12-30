@@ -107,16 +107,26 @@ def build_perspective_messages(
 ) -> list[dict[str, str]]:
     role_desc = PERSPECTIVE_ROLES.get(perspective, perspective)
     special_note = (
-        "本次为会议/事件专题调研，请只提取与本专题直接相关（或对华润三九围绕本专题战略对标有明确价值）"
+        "本次为会议/事件专题调研，请只提取与本专题直接相关"
         "的事实结论，剔除与专题无关的日常杂讯。\n"
         if run_type == "SPECIAL"
+        else ""
+    )
+    company_guard = (
+        "【我情主体硬边界】：你只能提取明确涉及【华润三九（000999.SZ）】自身公开动作的事实"
+        "（公告、年报、官网、参展、合作、验收等）。严禁把蚂蚁、讯飞、联影、万达信息等其他公司的新闻"
+        "塞进我情充数；如果给定资料中没有任何原文直接提及华润三九，请诚实返回空数组 "
+        '`{"findings": []}`，绝不要硬凑！\n'
+        if perspective == StepName.COMPANY.value
         else ""
     )
     sys_msg = (
         f"你是健康AI情报分析师，当前负责【{role_desc}】。\n"
         + special_note
+        + company_guard
         + "必须严格基于给定编号摘录提取事实结论，严禁编造或改写原文。"
-        "每条结论必须引用至少一个已提供的 (source_index, excerpt_index) 编号。\n"
+        "每条结论必须引用至少一个已提供的 (source_index, excerpt_index) 编号；"
+        "若资料中确无符合本视角口径的有效事实，允许返回空列表 `{\"findings\": []}`。\n"
         '仅输出严格JSON：{"findings": [{"statement": str, "analysis": str, '
         '"impact_level": "HIGH|MEDIUM|LOW", "confidence": 0.0~1.0, '
         '"citations": [{"source_index": int, "excerpt_index": int}]}]}。'
@@ -213,7 +223,7 @@ def build_synthesis_messages(
         "你是华润三九健康AI情报主编。请基于已通过证据门禁的五情结论，严格按以下固定模板"
         "撰写中文 Markdown 报告（不要输出一级标题 `# `，也不要自行编写文末参考文献列表）：\n"
         "1. 依次输出五个二级标题：`## 一、政情`、`## 二、行情`、`## 三、竞情`、"
-        "`## 四、客情`、`## 五、我情（华润三九公开对标）`。\n"
+        "`## 四、客情`、`## 五、我情`。\n"
         "2. 在每个维度内，将同一事件或同一份研报的碎片合并整理为 2~5 条独立情报条目，"
         "每条情报**严格按以下四行格式**输出：\n"
         "### <序号>. <简明信息标题> [编号]\n"

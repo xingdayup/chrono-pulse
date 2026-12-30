@@ -96,6 +96,38 @@ class WikiSyncResultDTO(BaseModel):
     conflicts_recorded: int
 
 
+class AdminConflictClaimDTO(BaseModel):
+    id: int
+    perspective: str
+    claim_text: str
+    metric_json: dict[str, Any] | None
+    valid_from: date
+    valid_to: date | None
+    status: str
+    source_slug: str
+    source_report_id: int | None
+    source_report_title: str
+    evidence_url: str | None
+
+
+class AdminConflictDTO(BaseModel):
+    id: int
+    entity_id: int
+    entity_name: str
+    entity_kind: str
+    conflict_type: str
+    summary: str
+    resolved: bool
+    created_at: datetime
+    claim_a: AdminConflictClaimDTO
+    claim_b: AdminConflictClaimDTO
+
+
+class ResolveConflictRequest(BaseModel):
+    resolution: str = Field(pattern=r"^(keep_a|keep_b|keep_both)$")
+    note: str = Field(default="", max_length=500)
+
+
 # --- Admin Auth DTOs ---
 
 

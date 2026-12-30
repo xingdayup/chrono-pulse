@@ -16,6 +16,8 @@ const ALLOWED_PATTERNS: RegExp[] = [
   /^reports\/\d+\/wiki-sync$/,
   /^settings$/,
   /^settings\/[a-z_]+$/,
+  /^conflicts$/,
+  /^conflicts\/\d+\/resolve$/,
 ];
 
 async function proxyAdmin(

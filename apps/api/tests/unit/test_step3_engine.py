@@ -270,3 +270,116 @@ async def test_cninfo_injection_and_one_round_gap_reflection_followup() -> None:
     assert comp_out["cninfo_docs_parsed"] == 1
     assert comp_out["reflection_triggered"] is False
     assert ["000999"] in disclosure.calls
+
+
+@pytest.mark.asyncio
+async def test_company_subject_gate_blocks_other_companies_and_heading_is_clean() -> None:
+    from app.engine.steps.evidence_gate import run_evidence_gate_step
+    from app.engine.store import RunRecord, StoredEvidence, StoredFinding
+    from app.llm.prompts import build_perspective_messages, build_synthesis_messages
+    from app.schemas.llm_io import PerspectiveDraftOutput
+
+    # 1. Empty findings list is now legally allowed when COMPANY has no direct public disclosure
+    assert PerspectiveDraftOutput(findings=[]).findings == []
+    comp_prompt = build_perspective_messages(
+        perspective=StepName.COMPANY.value,
+        topic="WAIC 2026",
+        window_start=date(2026, 7, 1),
+        window_end=date(2026, 8, 15),
+        focus_questions=["华润三九是否参展？"],
+        numbered_sources=[],
+        run_type="SPECIAL",
+    )
+    assert "我情主体硬边界" in comp_prompt[0]["content"]
+
+    syn_prompt = build_synthesis_messages(
+        topic="WAIC 2026",
+        window_start=date(2026, 7, 1),
+        window_end=date(2026, 8, 15),
+        findings_by_perspective={"COMPETITOR": []},
+        no_major_changes_perspectives=["COMPANY"],
+        numbered_refs=[],
+        run_type="SPECIAL",
+    )
+    assert "`## 五、我情`" in syn_prompt[0]["content"]
+    assert "华润三九公开对标" not in syn_prompt[0]["content"]
+
+    # 2. Deterministic gate blocks COMPANY findings that only cite competitor news (e.g. 蚂蚁/万达)
+    run = RunRecord(
+        id=99,
+        run_type="SPECIAL",
+        slug="special-20260815-test",
+        topic="WAIC 2026",
+        question="WAIC 2026",
+        window_start=date(2026, 7, 1),
+        window_end=date(2026, 8, 15),
+        status=RunStatus.RUNNING.value,
+        config_snapshot=EffectiveConfig().model_dump(mode="json"),
+    )
+    evidences = [
+        StoredEvidence(
+            id=1,
+            perspective="COMPANY",
+            step_name="COMPANY",
+            source_type="HTML",
+            url="https://sohu.com/a/waic-ant-pharmacy",
+            publisher="sohu.com",
+            title="蚂蚁灵波智慧药房入选WAIC十大镇馆之宝",
+            published_at=date(2026, 7, 17),
+            date_unknown=False,
+            source_location="p.1",
+            quoted_text="蚂蚁灵波联合国大药房打造智慧药房，90秒完成打包交付。",
+            snapshot_sha=None,
+            figure_sha=None,
+        ),
+        StoredEvidence(
+            id=2,
+            perspective="COMPETITOR",
+            step_name="COMPETITOR",
+            source_type="HTML",
+            url="https://vcbeat.top/waic-iflytek",
+            publisher="vcbeat.top",
+            title="讯飞医疗WAIC发布星火医疗大模型V3.5",
+            published_at=date(2026, 7, 18),
+            date_unknown=False,
+            source_location="p.1",
+            quoted_text="讯飞医疗在WAIC 2026发布星火医疗大模型V3.5并启动全场景生态合作。",
+            snapshot_sha=None,
+            figure_sha=None,
+        ),
+    ]
+    findings = [
+        StoredFinding(
+            id=10,
+            perspective="COMPANY",
+            step_name="COMPANY",
+            statement="蚂蚁灵波智慧药房入选WAIC镇馆之宝，对华润三九具有借鉴意义。",
+            analysis="可作为智慧药房参考。",
+            impact_level="MEDIUM",
+            confidence=0.8,
+            evidence_ids=[1],
+            gate_passed=False,
+            gate_reason=None,
+        ),
+        StoredFinding(
+            id=11,
+            perspective="COMPETITOR",
+            step_name="COMPETITOR",
+            statement="讯飞医疗在WAIC 2026发布星火医疗大模型V3.5。",
+            analysis="强化基层与C端健康管理生态。",
+            impact_level="HIGH",
+            confidence=0.9,
+            evidence_ids=[2],
+            gate_passed=False,
+            gate_reason=None,
+        ),
+    ]
+
+    out, updates = await run_evidence_gate_step(
+        run, evidences=evidences, findings=findings, llm=FakeLLMClient()
+    )
+    by_id = {fid: (passed, reason) for fid, passed, reason in updates}
+    assert by_id[10][0] is False
+    assert "CR Sanjiu" in by_id[10][1]
+    assert by_id[11][0] is True
+    assert "COMPANY" in out.output_json["no_major_changes_perspectives"]

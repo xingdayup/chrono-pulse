@@ -33,6 +33,7 @@ from app.retrieval.search_tavily import TavilySearcher
 from app.routers import (
     admin_artifacts,
     admin_auth,
+    admin_conflicts,
     admin_reports,
     admin_runs,
     admin_settings,
@@ -229,6 +230,7 @@ def create_app(
     app.include_router(admin_reports.router)
     app.include_router(admin_settings.router)
     app.include_router(admin_artifacts.router)
+    app.include_router(admin_conflicts.router)
     app.include_router(internal_feishu.router)
 
     return app

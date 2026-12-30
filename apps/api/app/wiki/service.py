@@ -204,3 +204,21 @@ class WikiService:
 
     async def load_memory_context(self) -> WikiMemoryContext:
         return await self._repo.get_memory_context()
+
+    async def list_admin_conflicts(self, *, resolved: bool | None = None):
+        return await self._repo.list_admin_conflicts(resolved=resolved)
+
+    async def resolve_conflict(
+        self,
+        conflict_id: int,
+        *,
+        resolution: str,
+        note: str,
+        actor_id: str,
+    ):
+        return await self._repo.resolve_conflict(
+            conflict_id,
+            resolution=resolution,
+            note=note,
+            actor_id=actor_id,
+        )

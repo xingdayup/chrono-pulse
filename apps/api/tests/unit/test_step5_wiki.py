@@ -248,16 +248,19 @@ class InMemoryWikiRepository:
             if new_c is None or old_c is None or old_c.entity_id != new_c.entity_id:
                 continue
             if act.relation in (ConflictType.POLICY_UPDATE.value, ConflictType.METRIC_CHANGE.value):
-                old_c.previous_status = old_c.status
-                old_c.status = ClaimStatus.SUPERSEDED.value
-                old_c.valid_to = new_c.valid_from
-                old_c.superseded_by_id = new_c.id
+                earlier, later = (
+                    (old_c, new_c) if new_c.valid_from >= old_c.valid_from else (new_c, old_c)
+                )
+                earlier.previous_status = earlier.status
+                earlier.status = ClaimStatus.SUPERSEDED.value
+                earlier.valid_to = later.valid_from
+                earlier.superseded_by_id = later.id
                 superseded += 1
                 self.conflicts[self._cfid] = _MemConflict(
                     id=self._cfid,
                     entity_id=new_c.entity_id,
-                    claim_a_id=old_c.id,
-                    claim_b_id=new_c.id,
+                    claim_a_id=earlier.id,
+                    claim_b_id=later.id,
                     conflict_type=act.relation,
                     summary=act.summary,
                     resolved=True,
@@ -676,3 +679,110 @@ def test_six_entity_kinds_parse_cleanly() -> None:
             claim_text="这是一条合法的测试断言文本。",
         )
         assert item.entity_kind == EntityKind(kind)
+
+
+@pytest.mark.asyncio
+async def test_backfilling_older_historical_report_does_not_supersede_newer_claim() -> None:
+    """Bi-temporal rule: backfilling July 2026 (100M) after Nov 2026 (150M) keeps Nov ACTIVE."""
+    repo = InMemoryWikiRepository()
+    # First ingest Nov 2026 report (1.5亿)
+    repo.snapshots[1] = PublishedReportSnapshot(
+        report_id=1,
+        run_id=10,
+        slug="monthly-2026-11",
+        topic="2026-11 月报",
+        window_start=date(2026, 11, 1),
+        window_end=date(2026, 11, 30),
+        published_version=1,
+        published_markdown="截至2026年11月，蚂蚁阿福用户达1.5亿 [1]。",
+        ref_anchors=[
+            RefAnchor(
+                1,
+                101,
+                "https://chinadaily.com.cn/nov",
+                "11月报道",
+                "媒体",
+                date(2026, 11, 3),
+                "1.5亿",
+            )
+        ],
+        text_model="deepseek-v4-pro",
+        fast_model="deepseek-flash",
+    )
+    # Then backfill July 2026 WAIC report (1亿)
+    repo.snapshots[2] = PublishedReportSnapshot(
+        report_id=2,
+        run_id=20,
+        slug="special-20260815-waic",
+        topic="WAIC 2026 专题",
+        window_start=date(2026, 7, 1),
+        window_end=date(2026, 8, 15),
+        published_version=1,
+        published_markdown="WAIC 2026 期间蚂蚁阿福用户突破1亿 [1]。",
+        ref_anchors=[
+            RefAnchor(
+                1, 201, "https://sohu.com/waic", "7月WAIC", "媒体", date(2026, 7, 17), "突破1亿"
+            )
+        ],
+        text_model="deepseek-v4-pro",
+        fast_model="deepseek-flash",
+    )
+    llm = _ScriptedWikiLLM(
+        compile_responses=[
+            WikiCompileOutput(
+                claims=[
+                    ExtractedWikiClaim(
+                        existing_entity_id=None,
+                        entity_kind=EntityKind.COMPETITOR,
+                        canonical_name="蚂蚁阿福",
+                        entity_summary="蚂蚁集团健康AI应用",
+                        perspective="CUSTOMER",
+                        claim_text="截至2026年11月，蚂蚁阿福服务1.5亿用户。",
+                        metric_json={"users": 150000000},
+                        valid_from=date(2026, 11, 3),
+                        status=ClaimStatus.ACTIVE,
+                        ref_numbers=[1],
+                    )
+                ]
+            ),
+            WikiCompileOutput(
+                claims=[
+                    ExtractedWikiClaim(
+                        existing_entity_id=1,
+                        entity_kind=EntityKind.COMPETITOR,
+                        canonical_name="蚂蚁阿福",
+                        entity_summary="蚂蚁集团健康AI应用",
+                        perspective="COMPETITOR",
+                        claim_text="2026年7月WAIC期间蚂蚁阿福用户突破1亿。",
+                        metric_json={"users": 100000000},
+                        valid_from=date(2026, 7, 17),
+                        status=ClaimStatus.ACTIVE,
+                        ref_numbers=[1],
+                    )
+                ]
+            ),
+        ],
+        lint_responses=[
+            EntityLintOutput(
+                relations=[
+                    ClaimLintRelation(
+                        new_claim_index=0,
+                        existing_claim_id=1,
+                        relation="METRIC_CHANGE",
+                        summary="蚂蚁阿福用户由7月1亿增至11月1.5亿",
+                    )
+                ]
+            )
+        ],
+    )
+    svc = WikiService(repo=repo, llm=llm)
+    await svc.sync_report(1)
+    await svc.sync_report(2)
+
+    nov_claim = repo.claims[1]
+    jul_claim = repo.claims[2]
+    assert nov_claim.status == ClaimStatus.ACTIVE.value
+    assert nov_claim.superseded_by_id is None
+    assert jul_claim.status == ClaimStatus.SUPERSEDED.value
+    assert jul_claim.superseded_by_id == nov_claim.id
+    assert jul_claim.valid_to == date(2026, 11, 3)

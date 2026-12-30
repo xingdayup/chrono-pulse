@@ -28,6 +28,16 @@ export function AdminNav({ extraLabel }: { extraLabel?: string }) {
             任务与断点续跑
           </Link>
           <Link
+            href="/admin/conflicts"
+            className={`py-3.5 border-b-2 transition-colors ${
+              pathname.startsWith("/admin/conflicts")
+                ? "border-[#006b46] text-[#121715] font-semibold"
+                : "border-transparent text-[#58645e] hover:text-[#121715]"
+            }`}
+          >
+            台账冲突裁决
+          </Link>
+          <Link
             href="/admin/settings"
             className={`py-3.5 border-b-2 transition-colors ${
               pathname.startsWith("/admin/settings")

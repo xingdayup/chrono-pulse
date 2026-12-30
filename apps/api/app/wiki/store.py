@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.errors import ConflictError, NotFoundError
 from app.db.enums import ClaimStatus, ConflictType, ReportStatus, WikiSyncStatus
 from app.db.models import (
+    AuditLog,
     Evidence,
     Finding,
     KnowledgeClaim,
@@ -23,6 +24,7 @@ from app.db.models import (
     ResearchRun,
 )
 from app.retrieval.guards import canonicalize_url
+from app.schemas.api import AdminConflictClaimDTO, AdminConflictDTO
 
 _SLUG_SAFE_RE = re.compile(r"[^a-z0-9]+")
 
@@ -192,6 +194,17 @@ class WikiRepository(Protocol):
     ) -> WikiSyncResult: ...
     async def get_public_timeline(self, *, kind: str | None = None) -> list[TimelineEntityView]: ...
     async def get_memory_context(self, *, max_entities: int = 15) -> WikiMemoryContext: ...
+    async def list_admin_conflicts(
+        self, *, resolved: bool | None = None
+    ) -> list[AdminConflictDTO]: ...
+    async def resolve_conflict(
+        self,
+        conflict_id: int,
+        *,
+        resolution: str,
+        note: str,
+        actor_id: str,
+    ) -> AdminConflictDTO: ...
 
 
 class PostgresWikiRepository:
@@ -567,17 +580,24 @@ class PostgresWikiRepository:
                     ConflictType.POLICY_UPDATE.value,
                     ConflictType.METRIC_CHANGE.value,
                 ):
-                    if old_claim.status != ClaimStatus.SUPERSEDED.value:
-                        old_claim.previous_status = old_claim.status
-                        old_claim.status = ClaimStatus.SUPERSEDED.value
-                        old_claim.valid_to = new_claim.valid_from
-                        old_claim.superseded_by_id = new_claim.id
+                    # Bi-temporal chronological rule: ONLY the chronologically earlier claim
+                    # gets superseded by the later claim (safe when backfilling older reports).
+                    if new_claim.valid_from >= old_claim.valid_from:
+                        earlier, later = old_claim, new_claim
+                    else:
+                        earlier, later = new_claim, old_claim
+
+                    if earlier.status != ClaimStatus.SUPERSEDED.value:
+                        earlier.previous_status = earlier.status
+                        earlier.status = ClaimStatus.SUPERSEDED.value
+                        earlier.valid_to = later.valid_from
+                        earlier.superseded_by_id = later.id
                         superseded_count += 1
                     session.add(
                         KnowledgeConflict(
                             entity_id=new_claim.entity_id,
-                            claim_a_id=old_claim.id,
-                            claim_b_id=new_claim.id,
+                            claim_a_id=earlier.id,
+                            claim_b_id=later.id,
                             conflict_type=action.relation,
                             summary=action.summary,
                             resolved=True,
@@ -751,3 +771,130 @@ class PostgresWikiRepository:
             active_entities=active_entities,
             unresolved_conflicts=unresolved_conflicts[:10],
         )
+
+    async def _build_admin_conflict_dto(
+        self, session: AsyncSession, cf: KnowledgeConflict
+    ) -> AdminConflictDTO:
+        ent = await session.get(KnowledgeEntity, cf.entity_id)
+        claim_a = await session.get(KnowledgeClaim, cf.claim_a_id)
+        claim_b = await session.get(KnowledgeClaim, cf.claim_b_id)
+        assert ent is not None and claim_a is not None and claim_b is not None
+
+        async def _claim_dto(c: KnowledgeClaim) -> AdminConflictClaimDTO:
+            run = await session.get(ResearchRun, c.source_run_id)
+            rep = (
+                await session.execute(select(Report).where(Report.run_id == c.source_run_id))
+            ).scalar_one_or_none()
+            ev = await session.get(Evidence, c.evidence_id) if c.evidence_id else None
+            return AdminConflictClaimDTO(
+                id=c.id,
+                perspective=c.perspective,
+                claim_text=c.claim_text,
+                metric_json=c.metric_json,
+                valid_from=c.valid_from,
+                valid_to=c.valid_to,
+                status=c.status,
+                source_slug=run.slug if run else "",
+                source_report_id=rep.id if rep else None,
+                source_report_title=rep.title if rep else (run.topic if run else ""),
+                evidence_url=canonicalize_url(ev.url) if ev else None,
+            )
+
+        return AdminConflictDTO(
+            id=cf.id,
+            entity_id=ent.id,
+            entity_name=ent.canonical_name,
+            entity_kind=ent.kind,
+            conflict_type=cf.conflict_type,
+            summary=cf.summary,
+            resolved=cf.resolved,
+            created_at=cf.created_at,
+            claim_a=await _claim_dto(claim_a),
+            claim_b=await _claim_dto(claim_b),
+        )
+
+    async def list_admin_conflicts(
+        self, *, resolved: bool | None = None
+    ) -> list[AdminConflictDTO]:
+        async with self._sf() as session:
+            stmt = select(KnowledgeConflict).order_by(
+                KnowledgeConflict.resolved.asc(), KnowledgeConflict.id.desc()
+            )
+            if resolved is not None:
+                stmt = stmt.where(KnowledgeConflict.resolved.is_(resolved))
+            rows = (await session.execute(stmt)).scalars().all()
+            return [await self._build_admin_conflict_dto(session, cf) for cf in rows]
+
+    async def resolve_conflict(
+        self,
+        conflict_id: int,
+        *,
+        resolution: str,
+        note: str,
+        actor_id: str,
+    ) -> AdminConflictDTO:
+        async with self._sf() as session, session.begin():
+            cf = (
+                await session.execute(
+                    select(KnowledgeConflict)
+                    .where(KnowledgeConflict.id == conflict_id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if cf is None:
+                raise NotFoundError(f"Conflict {conflict_id} not found.")
+
+            claim_a = await session.get(KnowledgeClaim, cf.claim_a_id)
+            claim_b = await session.get(KnowledgeClaim, cf.claim_b_id)
+            if claim_a is None or claim_b is None:
+                raise NotFoundError(f"Claims for conflict {conflict_id} not found.")
+
+            if resolution == "keep_a":
+                claim_a.status = ClaimStatus.ACTIVE.value
+                claim_a.valid_to = None
+                claim_a.superseded_by_id = None
+                claim_b.previous_status = claim_b.status
+                claim_b.status = ClaimStatus.SUPERSEDED.value
+                claim_b.superseded_by_id = claim_a.id
+                claim_b.valid_to = (
+                    claim_a.valid_from
+                    if claim_a.valid_from >= claim_b.valid_from
+                    else claim_b.valid_from
+                )
+            elif resolution == "keep_b":
+                claim_b.status = ClaimStatus.ACTIVE.value
+                claim_b.valid_to = None
+                claim_b.superseded_by_id = None
+                claim_a.previous_status = claim_a.status
+                claim_a.status = ClaimStatus.SUPERSEDED.value
+                claim_a.superseded_by_id = claim_b.id
+                claim_a.valid_to = (
+                    claim_b.valid_from
+                    if claim_b.valid_from >= claim_a.valid_from
+                    else claim_a.valid_from
+                )
+            else:  # keep_both
+                for c, other_id in ((claim_a, claim_b.id), (claim_b, claim_a.id)):
+                    if c.status in (ClaimStatus.DISPUTED.value, ClaimStatus.SUPERSEDED.value):
+                        c.status = ClaimStatus.ACTIVE.value
+                    if c.superseded_by_id == other_id:
+                        c.superseded_by_id = None
+                        c.valid_to = None
+
+            cf.resolved = True
+            clean_note = note.strip()
+            if clean_note:
+                cf.summary = f"{cf.summary.split('｜人工裁决：')[0]}｜人工裁决：{clean_note}"
+
+            session.add(
+                AuditLog(
+                    actor_type="admin",
+                    actor_id=actor_id,
+                    action="resolve_conflict",
+                    target_type="knowledge_conflict",
+                    target_id=str(cf.id),
+                    payload={"resolution": resolution, "note": clean_note},
+                )
+            )
+            await session.flush()
+            return await self._build_admin_conflict_dto(session, cf)

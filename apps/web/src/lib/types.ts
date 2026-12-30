@@ -209,3 +209,30 @@ export interface AdminSettingsResponse {
     next_run_time: string | null;
   };
 }
+
+export interface AdminConflictClaim {
+  id: number;
+  perspective: string;
+  claim_text: string;
+  metric_json: Record<string, string | number | boolean | null> | null;
+  valid_from: string;
+  valid_to: string | null;
+  status: string;
+  source_slug: string;
+  source_report_id: number | null;
+  source_report_title: string;
+  evidence_url: string | null;
+}
+
+export interface AdminConflict {
+  id: number;
+  entity_id: number;
+  entity_name: string;
+  entity_kind: string;
+  conflict_type: string;
+  summary: string;
+  resolved: boolean;
+  created_at: string;
+  claim_a: AdminConflictClaim;
+  claim_b: AdminConflictClaim;
+}

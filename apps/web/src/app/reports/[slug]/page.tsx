@@ -15,13 +15,17 @@ const CONFLICT_TYPE_LABELS: Record<string, string> = {
   CONTRADICTION: "口径冲突",
 };
 
-function extractH2Headings(markdown: string): TocHeading[] {
+function extractH2Headings(
+  markdown: string,
+  opts: { hasSourcesSection: boolean }
+): TocHeading[] {
   const out: TocHeading[] = [];
   const seen = new Set<string>();
   for (const line of markdown.split(/\r?\n/)) {
     const m = /^##\s+(.+?)\s*$/.exec(line);
     if (!m) continue;
     const text = m[1].replace(/[*_`]/g, "").trim();
+    if (opts.hasSourcesSection && text === "可追溯参考来源") continue;
     const id = slugifyHeading(text);
     if (!id || seen.has(id)) continue;
     seen.add(id);
@@ -41,7 +45,9 @@ export default async function PublicReportPage({
     notFound();
   }
 
-  const headings = extractH2Headings(report.markdown);
+  const headings = extractH2Headings(report.markdown, {
+    hasSourcesSection: report.sources.length > 0,
+  });
   const isMonthly = report.run_type === "MONTHLY";
 
   return (

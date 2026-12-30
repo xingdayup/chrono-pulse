@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from urllib.parse import urlparse
 
 from app.core.errors import StepExecutionError
-from app.db.enums import PERSPECTIVE_STEPS, ErrorCategory
+from app.db.enums import PERSPECTIVE_STEPS, ErrorCategory, StepName
 from app.engine.steps.plan import StepExecutionOutput
 from app.engine.store import RunRecord, StoredEvidence, StoredFinding
 from app.llm.deepseek import LLMClient
@@ -14,6 +14,21 @@ from app.llm.prompts import build_semantic_gate_messages
 from app.llm.usage import sum_usages
 from app.retrieval.policy import build_channel_policy
 from app.schemas.llm_io import SemanticGateOutput
+
+_COMPANY_SUBJECT_MARKERS: tuple[str, ...] = (
+    "华润三九",
+    "000999",
+    "三九医药",
+    "999.com.cn",
+    "cr sanjiu",
+)
+
+
+def _evidence_mentions_company(ev: StoredEvidence) -> bool:
+    hay = " ".join(
+        [ev.title or "", ev.quoted_text or "", ev.publisher or "", ev.url or ""]
+    ).lower()
+    return any(marker in hay for marker in _COMPANY_SUBJECT_MARKERS)
 
 
 def _url_in_domains(url: str, domains: tuple[str, ...]) -> bool:
@@ -77,6 +92,16 @@ async def run_evidence_gate_step(
 
         if det_error:
             updates[f.id] = (False, det_error)
+            continue
+
+        # Hard subject guard: COMPANY ("我情") MUST cite evidence mentioning CR Sanjiu directly
+        if f.perspective == StepName.COMPANY.value and not any(
+            _evidence_mentions_company(ev) for ev in linked
+        ):
+            updates[f.id] = (
+                False,
+                "deterministic: COMPANY finding must directly cite CR Sanjiu (华润三九/000999)",
+            )
             continue
 
         cand_idx = len(semantic_candidates)

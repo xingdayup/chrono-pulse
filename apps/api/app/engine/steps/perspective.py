@@ -467,7 +467,7 @@ async def run_perspective_step(
             perspective, draft2, parsed_docs, max_quote_chars=max_quote_chars
         )
 
-    if cit_errors or not findings:
+    if cit_errors:
         raise StepExecutionError(
             ErrorCategory.CITATION_INVALID.value,
             f"Citation validation failed for {perspective} after repair: " + "; ".join(cit_errors),

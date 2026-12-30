@@ -285,5 +285,21 @@ async def test_postgres_cross_month_wiki_memory_and_overwrite_sync(tmp_path: Pat
             assert cfg1.status_code == 200
             assert cfg1.json()["versions"]["schedule"] == 1
             assert cfg1.json()["config"]["schedule"]["cron"] == "15 8 1 * *"
+
+            # 7. Admin conflict listing & manual resolution works on real PostgreSQL
+            cfs = (await client.get("/api/admin/conflicts", headers=headers)).json()
+            assert len(cfs) == 1
+            cf_id = cfs[0]["id"]
+            res_cf = await client.post(
+                f"/api/admin/conflicts/{cf_id}/resolve",
+                json={"resolution": "keep_both", "note": "人工确认两条并行留档"},
+                headers=headers,
+            )
+            assert res_cf.status_code == 200
+            res_data = res_cf.json()
+            assert res_data["resolved"] is True
+            assert res_data["claim_a"]["status"] == ClaimStatus.ACTIVE.value
+            assert res_data["claim_b"]["status"] == ClaimStatus.ACTIVE.value
+            assert "人工确认两条并行留档" in res_data["summary"]
     finally:
         await engine.dispose()
