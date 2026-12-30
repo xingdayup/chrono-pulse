@@ -59,7 +59,7 @@ class HttpFeishuGatewayClient:
             "content": json.dumps({"text": text}, ensure_ascii=False),
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(timeout=self._timeout, trust_env=False) as client:
                 resp = await client.post(
                     f"{self._base_url}/send", headers=self._headers(), json=payload
                 )
@@ -81,7 +81,7 @@ class HttpFeishuGatewayClient:
             "content": card,
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(timeout=self._timeout, trust_env=False) as client:
                 resp = await client.post(
                     f"{self._base_url}/send", headers=self._headers(), json=payload
                 )
@@ -96,7 +96,7 @@ class HttpFeishuGatewayClient:
             return False
         payload = {"message_id": message_id.strip(), "card": card}
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(timeout=self._timeout, trust_env=False) as client:
                 resp = await client.post(
                     f"{self._base_url}/update-card", headers=self._headers(), json=payload
                 )

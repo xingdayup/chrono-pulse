@@ -120,11 +120,29 @@ class EntityLintOutput(BaseModel):
     relations: list[ClaimLintRelation] = Field(default_factory=list)
 
 
+def _coerce_optional_str(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _coerce_optional_date(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 class ClarifyDecisionOutput(BaseModel):
     ready: bool
-    topic: str = Field(min_length=2, max_length=200)
-    question: str = Field(min_length=4, max_length=1000)
-    window_start: date | None = None
-    window_end: date | None = None
+    topic: Annotated[str, BeforeValidator(_coerce_optional_str)] = Field(
+        default="", max_length=200
+    )
+    question: Annotated[str, BeforeValidator(_coerce_optional_str)] = Field(
+        default="", max_length=1000
+    )
+    window_start: Annotated[date | None, BeforeValidator(_coerce_optional_date)] = None
+    window_end: Annotated[date | None, BeforeValidator(_coerce_optional_date)] = None
     clarifying_question: str | None = None
-    reason: str = Field(default="")
+    reason: Annotated[str, BeforeValidator(_coerce_optional_str)] = Field(default="")

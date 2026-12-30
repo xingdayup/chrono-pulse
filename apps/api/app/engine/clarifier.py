@@ -27,6 +27,20 @@ _BYPASS_RE = re.compile(
     re.IGNORECASE,
 )
 _RESET_RE = re.compile(r"^\s*(新专题|重新开始|换个主题|重置)\s*[:：]?", re.IGNORECASE)
+_GREETING_RE = re.compile(
+    r"^\s*(你是谁|你好|您好|哈喽|嗨|在吗|在不在|介绍一下|自我介绍|帮助|怎么用|使用说明|"
+    r"你能干什么|你能做什么|你可以做什么|你可以干什么|有什么功能|功能介绍|hi|hello|help)"
+    r"\s*[?？!！。.~～]*$",
+    re.IGNORECASE,
+)
+
+_GREETING_REPLY = (
+    "你好！我是【九脉（JiuMai）健康 AI 五情情报助手】（华润三九公开对标视角）。\n\n"
+    "直接发给我你想调研的会议、政策或行业事件，我会自动按政情、行情、竞情、客情、我情五个维度完成公开情报专题调研，并把审校卡片推给你一键发布：\n"
+    "• 示例 1：调研一下 2026 年国家医保局 AI 医疗收费目录进展\n"
+    "• 示例 2：帮我专题调研 2026 WAIC 世界人工智能大会医疗健康 AI 论坛\n\n"
+    "（多轮澄清中回复「直接开始」可立即按默认档期开跑，回复「重新开始」可切换新专题）"
+)
 
 
 def is_bypass_command(text: str) -> bool:
@@ -140,6 +154,15 @@ class ClarifierService:
                 )
                 return {"outcome": "reset"}
 
+        if session is None and _GREETING_RE.match(cleaned):
+            await self._notifier.send_reply_text(
+                chat_id=chat_id,
+                chat_type=chat_type,
+                user_open_id=user_open_id,
+                text=_GREETING_REPLY,
+            )
+            return {"outcome": "greeting"}
+
         bypass = is_bypass_command(cleaned)
         if bypass and session is None:
             await self._notifier.send_reply_text(
@@ -151,6 +174,7 @@ class ClarifierService:
             return {"outcome": "need_topic"}
 
         # Append turn & run 1 lightweight pre-search round if not already cached
+        created_now = False
         if session is None:
             turns: list[dict[str, Any]] = [{"role": "user", "text": cleaned, "at": now_iso}]
             presearch_hits = await self._presearch(cleaned)
@@ -162,6 +186,7 @@ class ClarifierService:
                 presearch_json=presearch_hits,
                 ttl_minutes=ttl_min,
             )
+            created_now = True
         else:
             turns = [*session.turns_json, {"role": "user", "text": cleaned, "at": now_iso}]
             presearch_hits = list(session.presearch_json)
@@ -180,9 +205,14 @@ class ClarifierService:
             max_rounds=max_rounds,
             force_ready=force_ready,
         )
-        decision, _ = await self._llm.complete_json(
-            eff.llm.fast_model, msgs, ClarifyDecisionOutput
-        )
+        try:
+            decision, _ = await self._llm.complete_json(
+                eff.llm.fast_model, msgs, ClarifyDecisionOutput
+            )
+        except Exception:
+            if created_now:
+                await self._feishu_store.expire_session(session.id)
+            raise
 
         should_dispatch = (
             decision.ready or force_ready or not (decision.clarifying_question or "").strip()
@@ -224,6 +254,16 @@ class ClarifierService:
         if win_start > win_end:
             win_start, win_end = win_end - timedelta(days=30), win_end
 
+        fallback_topic = (
+            " ".join(t["text"] for t in turns if t.get("role") == "user")[:180].strip()
+            or "健康AI专题调研"
+        )
+        final_topic = decision.topic.strip() or fallback_topic
+        final_question = (
+            decision.question.strip()
+            or f"围绕「{final_topic}」开展健康AI五情公开情报专题调研并评估对华润三九的启示。"
+        )
+
         feishu_ctx = {
             "chat_id": chat_id,
             "chat_type": chat_type,
@@ -231,8 +271,8 @@ class ClarifierService:
             "session_id": session.id,
         }
         run_detail = await self._portal_store.create_special_run(
-            topic=decision.topic.strip(),
-            question=decision.question.strip(),
+            topic=final_topic,
+            question=final_question,
             window_start=win_start,
             window_end=win_end,
             config_snapshot=eff.model_dump(mode="json"),

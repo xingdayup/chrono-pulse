@@ -556,3 +556,69 @@ def test_special_run_type_specializes_plan_and_synthesis_prompts() -> None:
         run_type="MONTHLY",
     )
     assert "本月趋势解读" in syn_monthly[0]["content"]
+
+
+def test_feishu_greeting_shortcut_and_error_reply_fallback(tmp_path: Path) -> None:
+    from app.core.errors import StepExecutionError
+
+    client, _, fstore, gateway = _build_feishu_app(tmp_path, [])
+    internal_hdrs = {"X-Internal-Token": INTERNAL_TOKEN}
+
+    with client:
+        # 1. Greeting replies immediately without creating a session or hitting LLM
+        resp = client.post(
+            "/api/internal/feishu/message",
+            headers=internal_hdrs,
+            json={
+                "message_id": "m_greet_1",
+                "chat_id": "oc_p2p_greet",
+                "chat_type": "p2p",
+                "sender_open_id": REVIEWER_ID,
+                "text": "你是谁",
+                "wait": True,
+            },
+        )
+        assert resp.status_code == 202
+        assert resp.json()["detail"] == "greeting"
+        assert len(fstore.sessions) == 0
+        assert len(gateway.sent_texts) == 1
+        assert "九脉" in gateway.sent_texts[0]["text"]
+
+        # 2. If LLM raises in background path, user receives visible error reply & session expires
+        class _BoomLLM(FakeLLMClient):
+            async def complete_json(self, model, messages, schema):
+                raise StepExecutionError("UPSTREAM_TIMEOUT", "DeepSeek transport error")
+
+        client.app.state.clarifier._llm = _BoomLLM()  # type: ignore[attr-defined]
+        err_resp = client.post(
+            "/api/internal/feishu/message",
+            headers=internal_hdrs,
+            json={
+                "message_id": "m_err_1",
+                "chat_id": "oc_p2p_err",
+                "chat_type": "p2p",
+                "sender_open_id": REVIEWER_ID,
+                "text": "调研2026数字疗法出海趋势",
+                "wait": False,
+            },
+        )
+        assert err_resp.status_code == 202
+
+    # Background task completed before TestClient exit: session expired + user notified
+    assert len(fstore.sessions) == 1
+    assert next(iter(fstore.sessions.values())).state == SessionState.EXPIRED.value
+    assert any("暂时失败" in m["text"] for m in gateway.sent_texts)
+
+
+def test_clarify_decision_schema_allows_empty_fields_when_not_ready() -> None:
+    raw = (
+        '{"ready": false, "topic": "", "question": null, '
+        '"window_start": "", "window_end": null, '
+        '"clarifying_question": "请问您想调研哪一场医疗AI会议？", "reason": "ambiguous"}'
+    )
+    parsed = ClarifyDecisionOutput.model_validate_json(raw)
+    assert parsed.ready is False
+    assert parsed.topic == ""
+    assert parsed.question == ""
+    assert parsed.window_start is None
+    assert parsed.clarifying_question == "请问您想调研哪一场医疗AI会议？"

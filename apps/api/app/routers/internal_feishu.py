@@ -55,6 +55,7 @@ WikiDep = Annotated[WikiService | None, Depends(get_wiki_service)]
 
 async def _run_clarifier_safe(
     clarifier: ClarifierService,
+    notifier: NotifierService | None,
     *,
     chat_id: str,
     chat_type: str,
@@ -68,8 +69,24 @@ async def _run_clarifier_safe(
             user_open_id=sender_open_id,
             text=text,
         )
-    except Exception:
+    except Exception as exc:
         logger.exception("Clarifier background handling failed for chat=%s", chat_id)
+        if notifier is not None:
+            reason = str(exc).strip() or type(exc).__name__
+            if len(reason) > 160:
+                reason = reason[:157] + "..."
+            try:
+                await notifier.send_reply_text(
+                    chat_id=chat_id,
+                    chat_type=chat_type,
+                    user_open_id=sender_open_id,
+                    text=(
+                        f"专题澄清请求暂时失败：{reason}\n"
+                        "请稍后重试，或发送「重新开始」切换新主题。"
+                    ),
+                )
+            except Exception:
+                logger.exception("Failed to send clarifier error fallback reply")
 
 
 @router.post("/message", status_code=202, response_model=InternalFeishuMessageResponse)
@@ -138,6 +155,7 @@ async def inbound_feishu_message(
     task = asyncio.create_task(
         _run_clarifier_safe(
             clarifier,
+            notifier,
             chat_id=body.chat_id,
             chat_type=body.chat_type,
             sender_open_id=sender,

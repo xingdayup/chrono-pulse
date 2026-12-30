@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 import time
 from typing import Protocol, TypeVar
@@ -12,6 +14,8 @@ from pydantic import BaseModel, ValidationError
 from app.core.errors import StepExecutionError
 from app.db.enums import ErrorCategory
 from app.llm.usage import Usage, estimate_cost_usd
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -73,43 +77,82 @@ class DeepSeekClient:
         }
 
         owns_client = self._client is None
-        http = self._client or httpx.AsyncClient(timeout=self._timeout_s)
+        # Domestic DeepSeek API often fails TLS handshake through local HTTP proxies;
+        # try direct first for deepseek.com and fall back to system proxy if needed.
+        if owns_client:
+            is_deepseek_host = "deepseek.com" in self._base_url.lower()
+            trust_env_plan: list[bool] = (
+                [False, True, False] if is_deepseek_host else [True, False, True]
+            )
+        else:
+            trust_env_plan = [True]
+
         t0 = time.perf_counter()
-        try:
-            resp = await http.post(url, json=payload, headers=headers)
-            latency_ms = int((time.perf_counter() - t0) * 1000)
-            if resp.status_code == 429:
+        last_exc: Exception | None = None
+        body: dict | None = None
+        latency_ms = 0
+
+        for idx, use_env_proxy in enumerate(trust_env_plan):
+            http = (
+                self._client
+                if self._client is not None
+                else httpx.AsyncClient(timeout=self._timeout_s, trust_env=use_env_proxy)
+            )
+            try:
+                resp = await http.post(url, json=payload, headers=headers)
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                if resp.status_code == 429:
+                    raise StepExecutionError(
+                        ErrorCategory.UPSTREAM_RATE_LIMIT.value,
+                        f"DeepSeek rate limited (HTTP 429) on model {model}.",
+                    )
+                if resp.status_code == 402:
+                    raise StepExecutionError(
+                        ErrorCategory.BUDGET_EXCEEDED.value,
+                        f"DeepSeek balance insufficient (HTTP 402 Payment Required) on {model}.",
+                    )
+                resp.raise_for_status()
+                body = resp.json()
+                last_exc = None
+                break
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                if idx + 1 < len(trust_env_plan):
+                    logger.warning(
+                        "DeepSeek transport retry %d/%d on %s (trust_env=%s): %s",
+                        idx + 1,
+                        len(trust_env_plan),
+                        model,
+                        use_env_proxy,
+                        type(exc).__name__,
+                    )
+                    await asyncio.sleep(0.4 * (idx + 1))
+                    continue
+                if isinstance(exc, httpx.TimeoutException):
+                    raise StepExecutionError(
+                        ErrorCategory.UPSTREAM_TIMEOUT.value,
+                        f"DeepSeek request timed out on {model} ({type(exc).__name__}): {exc}",
+                    ) from exc
                 raise StepExecutionError(
-                    ErrorCategory.UPSTREAM_RATE_LIMIT.value,
-                    f"DeepSeek rate limited (HTTP 429) on model {model}.",
-                )
-            if resp.status_code == 402:
+                    ErrorCategory.UPSTREAM_TIMEOUT.value,
+                    f"DeepSeek transport error on {model} ({type(exc).__name__}): {exc}",
+                ) from exc
+            except StepExecutionError:
+                raise
+            except Exception as exc:
                 raise StepExecutionError(
-                    ErrorCategory.BUDGET_EXCEEDED.value,
-                    f"DeepSeek balance insufficient (HTTP 402 Payment Required) on {model}.",
-                )
-            resp.raise_for_status()
-            body = resp.json()
-        except httpx.TimeoutException as exc:
+                    ErrorCategory.INTERNAL.value,
+                    f"DeepSeek HTTP call failed on {model} ({type(exc).__name__}): {exc}",
+                ) from exc
+            finally:
+                if owns_client:
+                    await http.aclose()
+
+        if body is None:
             raise StepExecutionError(
                 ErrorCategory.UPSTREAM_TIMEOUT.value,
-                f"DeepSeek request timed out on {model} ({type(exc).__name__}): {exc}",
-            ) from exc
-        except httpx.TransportError as exc:
-            raise StepExecutionError(
-                ErrorCategory.UPSTREAM_TIMEOUT.value,
-                f"DeepSeek transport error on {model} ({type(exc).__name__}): {exc}",
-            ) from exc
-        except StepExecutionError:
-            raise
-        except Exception as exc:
-            raise StepExecutionError(
-                ErrorCategory.INTERNAL.value,
-                f"DeepSeek HTTP call failed on {model} ({type(exc).__name__}): {exc}",
-            ) from exc
-        finally:
-            if owns_client:
-                await http.aclose()
+                f"DeepSeek call did not return a response on {model}: {last_exc}",
+            )
 
         try:
             content = body["choices"][0]["message"]["content"]
