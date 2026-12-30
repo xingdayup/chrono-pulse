@@ -55,7 +55,9 @@ def build_clarify_messages(
         "并用 1 条极简聚焦反问（最多 1~2 个问题）向用户确认。\n"
         "4. 若 `force_ready == true` 或 `round_count >= max_rounds`，**必须**设 `ready = true`，"
         f"按默认时间窗（{default_start} 至 {today.isoformat()}）收敛专题标题与五情研究问题。\n"
-        "5. `window_start`/`window_end` 用 YYYY-MM-DD 格式且 `window_start <= window_end`。\n"
+        "5. `window_start`/`window_end` 用 YYYY-MM-DD 格式且 `window_start <= window_end`："
+        "若 `presearch_hits` 显示该会议或事件发生在某一明确历史档期（如某年7月召开的峰会），"
+        "请将时间窗设为覆盖该事件前后约 15~30 天的真实档期，避免机械套用近30天默认窗口。\n"
         '仅输出严格JSON：{"ready": bool, "topic": str, "question": str, '
         '"window_start": "YYYY-MM-DD"|null, "window_end": "YYYY-MM-DD"|null, '
         '"clarifying_question": str|null, "reason": str}。'

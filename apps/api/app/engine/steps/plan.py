@@ -35,6 +35,7 @@ async def run_plan_step(
         window_start=run.window_start,
         window_end=run.window_end,
         competitors=competitors,
+        run_type=run.run_type,
         wiki_memory=wiki_memory,
     )
     plan, usage = await llm.complete_json(model, messages, PlanOutput)

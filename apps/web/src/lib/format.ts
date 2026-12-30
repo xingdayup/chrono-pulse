@@ -1,26 +1,54 @@
 export const ENTITY_KIND_META: Record<
   string,
-  { label: string; short: string; badgeClass: string }
+  {
+    label: string;
+    short: string;
+    badgeClass: string;
+    dotClass: string;
+    barClass: string;
+  }
 > = {
   POLICY: {
     label: "政策与监管",
     short: "政情",
-    badgeClass: "bg-sky-50 text-sky-800 border-sky-200",
+    badgeClass: "bg-sky-50 text-sky-800 border-sky-200/80",
+    dotClass: "bg-sky-600",
+    barClass: "bg-sky-600",
+  },
+  MARKET_TREND: {
+    label: "市场与商业化",
+    short: "行情",
+    badgeClass: "bg-teal-50 text-teal-900 border-teal-200/80",
+    dotClass: "bg-teal-700",
+    barClass: "bg-teal-700",
   },
   COMPETITOR: {
     label: "核心竞品",
     short: "竞情",
-    badgeClass: "bg-teal-50 text-teal-800 border-teal-200",
+    badgeClass: "bg-emerald-50 text-[#006A4E] border-emerald-200/90",
+    dotClass: "bg-[#006B46]",
+    barClass: "bg-[#006B46]",
   },
   CLINICAL_ADOPTION: {
-    label: "临床与支付",
-    short: "客情/行情",
-    badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
+    label: "临床与用户",
+    short: "客情",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-200/90",
+    dotClass: "bg-amber-600",
+    barClass: "bg-amber-600",
   },
   SELF_BENCHMARK: {
     label: "华润三九对标",
     short: "我情",
-    badgeClass: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    badgeClass: "bg-[#FFF4EC] text-[#C8520B] border-[#FDD5B6]",
+    dotClass: "bg-[#F37021]",
+    barClass: "bg-[#F37021]",
+  },
+  TECH_TRACK: {
+    label: "技术与产品赛道",
+    short: "赛道",
+    badgeClass: "bg-indigo-50 text-indigo-900 border-indigo-200/80",
+    dotClass: "bg-indigo-600",
+    barClass: "bg-indigo-600",
   },
 };
 
@@ -35,15 +63,15 @@ export const PERSPECTIVE_LABELS: Record<string, string> = {
 export const CLAIM_STATUS_META: Record<string, { label: string; className: string }> = {
   ACTIVE: {
     label: "现行有效",
-    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    className: "bg-emerald-50 text-[#006A4E] border-emerald-200",
   },
   DRAFT_OPINION: {
     label: "征求意见稿",
-    className: "bg-amber-50 text-amber-800 border-amber-200",
+    className: "bg-[#FFF4EC] text-[#C8520B] border-[#FDD5B6]",
   },
   SUPERSEDED: {
     label: "已替代",
-    className: "bg-stone-100 text-stone-600 border-stone-200",
+    className: "bg-slate-100 text-slate-500 border-slate-200",
   },
   DISPUTED: {
     label: "口径争议",
@@ -52,25 +80,25 @@ export const CLAIM_STATUS_META: Record<string, { label: string; className: strin
 };
 
 export const RUN_STATUS_META: Record<string, { label: string; className: string }> = {
-  PENDING: { label: "排队中", className: "bg-stone-100 text-stone-700 border-stone-200" },
+  PENDING: { label: "排队中", className: "bg-slate-100 text-slate-700 border-slate-200" },
   RUNNING: { label: "执行中", className: "bg-sky-50 text-sky-800 border-sky-200" },
   READY_FOR_REVIEW: {
     label: "待审校",
-    className: "bg-amber-50 text-amber-800 border-amber-200",
+    className: "bg-[#FFF4EC] text-[#C8520B] border-[#FDD5B6]",
   },
   PUBLISHED: {
     label: "已发布",
-    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    className: "bg-emerald-50 text-[#006A4E] border-emerald-200",
   },
   REJECTED: { label: "暂不发布", className: "bg-rose-50 text-rose-800 border-rose-200" },
   FAILED: { label: "执行失败", className: "bg-red-50 text-red-800 border-red-200" },
-  DRAFT: { label: "草稿", className: "bg-stone-100 text-stone-700 border-stone-200" },
+  DRAFT: { label: "草稿", className: "bg-slate-100 text-slate-700 border-slate-200" },
 };
 
 export const WIKI_STATUS_META: Record<string, { label: string; className: string }> = {
-  NOT_APPLICABLE: { label: "未编译", className: "bg-stone-100 text-stone-600 border-stone-200" },
+  NOT_APPLICABLE: { label: "未编译", className: "bg-slate-100 text-slate-600 border-slate-200" },
   PENDING: { label: "编译中", className: "bg-sky-50 text-sky-800 border-sky-200" },
-  SUCCESS: { label: "Wiki 已同步", className: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+  SUCCESS: { label: "Wiki 已同步", className: "bg-emerald-50 text-[#006A4E] border-emerald-200" },
   FAILED: { label: "Wiki 失败", className: "bg-red-50 text-red-800 border-red-200" },
 };
 
@@ -120,4 +148,12 @@ export function formatMetricKey(key: string): string {
     paics_sensitivity_after_pct: "PAICS提升后敏感性(%)",
   };
   return dict[key] || key.replace(/_/g, " ");
+}
+
+export function slugifyHeading(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\u4e00-\u9fa5]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
 }

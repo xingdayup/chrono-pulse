@@ -90,9 +90,11 @@ class WikiSyncStatus(StrEnum):
 
 class EntityKind(StrEnum):
     POLICY = "POLICY"
+    MARKET_TREND = "MARKET_TREND"
     COMPETITOR = "COMPETITOR"
     CLINICAL_ADOPTION = "CLINICAL_ADOPTION"
     SELF_BENCHMARK = "SELF_BENCHMARK"
+    TECH_TRACK = "TECH_TRACK"
 
 
 class ClaimStatus(StrEnum):

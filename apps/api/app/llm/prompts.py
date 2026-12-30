@@ -26,15 +26,25 @@ def build_plan_messages(
     window_start: date,
     window_end: date,
     competitors: list[str],
+    run_type: str = "MONTHLY",
     wiki_memory: dict | None = None,
 ) -> list[dict[str, str]]:
+    special_directive = (
+        "\n【专题模式强约束】：本次为会议/事件【专题深度调研】（非泛泛行业月报）。"
+        "政/行/竞/客/我五个视角的聚焦问题与中文检索词必须全部紧扣本专题会议或事件本身"
+        "（如大会发布的监管政策、现场行业报告、参展头部厂商发布、临床/医院落地讨论、"
+        "以及华润三九与本专题相关的公开动态或可对标切入点），严禁发散为无关的泛行业月报检索词。"
+        if run_type == "SPECIAL"
+        else ""
+    )
     sys_msg = (
         "你是面向华润三九的健康AI五情情报主管。请为政情(POLITICS)、行情(MARKET)、"
         "竞情(COMPETITOR)、客情(CUSTOMER)、我情(COMPANY)五个视角分别规划 2~3 个聚焦问题与 "
         "2~3 条精准中文检索词（每个视角 search_queries 最多 3 条）。"
         "如果提供了历史纵向知识库记忆（wiki_memory），请优先针对处于征求意见稿态（DRAFT_OPINION）的政策、"
         "重点竞品基线变化以及待解冲突（unresolved_conflicts）设计增量追踪问题与检索词。"
-        '仅输出严格JSON：{"topic_summary": str, "perspectives": ['
+        + special_directive
+        + '\n仅输出严格JSON：{"topic_summary": str, "perspectives": ['
         '{"perspective": "POLITICS|MARKET|COMPETITOR|CUSTOMER|COMPANY", '
         '"focus_questions": [str], "search_queries": [str]}]}。'
     )
@@ -93,11 +103,19 @@ def build_perspective_messages(
     window_end: date,
     focus_questions: list[str],
     numbered_sources: list[dict],
+    run_type: str = "MONTHLY",
 ) -> list[dict[str, str]]:
     role_desc = PERSPECTIVE_ROLES.get(perspective, perspective)
+    special_note = (
+        "本次为会议/事件专题调研，请只提取与本专题直接相关（或对华润三九围绕本专题战略对标有明确价值）"
+        "的事实结论，剔除与专题无关的日常杂讯。\n"
+        if run_type == "SPECIAL"
+        else ""
+    )
     sys_msg = (
         f"你是健康AI情报分析师，当前负责【{role_desc}】。\n"
-        "必须严格基于给定编号摘录提取事实结论，严禁编造或改写原文。"
+        + special_note
+        + "必须严格基于给定编号摘录提取事实结论，严禁编造或改写原文。"
         "每条结论必须引用至少一个已提供的 (source_index, excerpt_index) 编号。\n"
         '仅输出严格JSON：{"findings": [{"statement": str, "analysis": str, '
         '"impact_level": "HIGH|MEDIUM|LOW", "confidence": 0.0~1.0, '
@@ -169,8 +187,28 @@ def build_synthesis_messages(
     findings_by_perspective: dict[str, list[dict]],
     no_major_changes_perspectives: list[str],
     numbered_refs: list[dict],
+    run_type: str = "MONTHLY",
     wiki_memory: dict | None = None,
 ) -> list[dict[str, str]]:
+    is_special = run_type == "SPECIAL"
+    trend_label = "专题维度研判" if is_special else "本月趋势解读"
+    trend_desc = (
+        "跳出单条会场/事件动态，提炼该维度围绕本专题折射出的核心趋势与战略信号。"
+        if is_special
+        else "跳出单条消息，提炼本维度本月的演进方向与核心变量。"
+    )
+    empty_line = (
+        "围绕本专题在公开信源中未监测到直接关联的重大披露。"
+        if is_special
+        else "本月在公开信源中未监测到重大变化。"
+    )
+    abstract_desc = (
+        "不重复罗列单条新闻，而是紧扣本次会议/事件，跨“政/行/竞/客/我”五个维度做高层次抽象提炼"
+        "（本事件释放的核心风向、产业拐点、竞争格局变化，以及对华润三九健康AI布局的可落地启示）。"
+        if is_special
+        else "不重复罗列新闻细节，而是跨“政/行/竞/客/我”五个维度做高层次抽象提炼"
+        "（如行业所处周期阶段、底层驱动力与主要矛盾、以及对华润三九中长期战略的本质启示）。"
+    )
     sys_msg = (
         "你是华润三九健康AI情报主编。请基于已通过证据门禁的五情结论，严格按以下固定模板"
         "撰写中文 Markdown 报告（不要输出一级标题 `# `，也不要自行编写文末参考文献列表）：\n"
@@ -182,14 +220,12 @@ def build_synthesis_messages(
         "- **来源时间**：<YYYY-MM-DD 或 日期未知> ｜ **消息来源**：<来源方名称>\n"
         "- **摘要**：用简单的一段话客观概括该条核心事实与关键数据 [编号]。\n"
         "- **解读**：用一段话剖析该条信息背后的业务含义、影响与对华润三九的启示。\n"
-        "3. 每个维度的所有条目结束后，必须紧跟一段本维度的趋势总结：\n"
-        "> **本月趋势解读**：跳出单条消息，提炼本维度本月的演进方向与核心变量。\n"
+        "3. 每个维度的所有条目结束后，必须紧跟一段本维度的总结：\n"
+        f"> **{trend_label}**：{trend_desc}\n"
         "4. 若某维度位于 no_major_changes_perspectives 中（无过审结论），不要虚构条目，"
-        "直接写“本月在公开信源中未监测到重大变化。”，然后照常给出"
-        "`> **本月趋势解读**：...`。\n"
-        "5. 五个维度全部结束后，必须新增二级标题 `## 六、全局抽象分析`："
-        "不重复罗列新闻细节，而是跨“政/行/竞/客/我”五个维度做高层次抽象提炼"
-        "（如行业所处周期阶段、底层驱动力与主要矛盾、以及对华润三九中长期战略的本质启示）。\n"
+        f"直接写“{empty_line}”，然后照常给出"
+        f"`> **{trend_label}**：...`。\n"
+        f"5. 五个维度全部结束后，必须新增二级标题 `## 六、全局抽象分析`：{abstract_desc}\n"
         "6. 正文引用必须使用 `[1]`、`[2]` 标注已给出的参考编号，严禁编造 URL 或超出已过审事实。\n"
         '仅输出严格JSON：{"title": str, "summary": str, "body_markdown": str}。'
     )

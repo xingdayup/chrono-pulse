@@ -83,6 +83,11 @@ class DeepSeekClient:
                     ErrorCategory.UPSTREAM_RATE_LIMIT.value,
                     f"DeepSeek rate limited (HTTP 429) on model {model}.",
                 )
+            if resp.status_code == 402:
+                raise StepExecutionError(
+                    ErrorCategory.BUDGET_EXCEEDED.value,
+                    f"DeepSeek balance insufficient (HTTP 402 Payment Required) on {model}.",
+                )
             resp.raise_for_status()
             body = resp.json()
         except httpx.TimeoutException as exc:

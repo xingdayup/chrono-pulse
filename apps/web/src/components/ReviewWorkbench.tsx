@@ -206,7 +206,7 @@ export function ReviewWorkbench({ initialReport }: { initialReport: ReportAdminD
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-4">
       {/* Top Action Header */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white p-4 sm:p-5 space-y-3 shadow-xs">
+      <div className="border border-[#e4e6e2] bg-white rounded-[10px] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap text-xs">
@@ -277,7 +277,7 @@ export function ReviewWorkbench({ initialReport }: { initialReport: ReportAdminD
               type="button"
               onClick={handlePublish}
               disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[8px] bg-[#F37021] hover:bg-[#d6570c] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
               {busy === "publish"
@@ -359,7 +359,7 @@ export function ReviewWorkbench({ initialReport }: { initialReport: ReportAdminD
       {/* Main Split Pane: Left Editor | Right Preview / Evidence Drawer */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* Left: Markdown Source Editor */}
-        <section className="rounded-2xl border border-stone-200/90 bg-white overflow-hidden flex flex-col">
+        <section className="border border-[#e4e6e2] bg-white rounded-[10px] overflow-hidden flex flex-col">
           <div className="px-4 py-2.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between text-xs">
             <span className="font-semibold text-zinc-700">Markdown 源码编辑</span>
             <span className="font-mono text-zinc-400 tabular-nums">
@@ -375,7 +375,7 @@ export function ReviewWorkbench({ initialReport }: { initialReport: ReportAdminD
         </section>
 
         {/* Right: Tabbed Preview & Evidence Audit */}
-        <section className="rounded-2xl border border-stone-200/90 bg-white overflow-hidden flex flex-col">
+        <section className="border border-[#e4e6e2] bg-white rounded-[10px] overflow-hidden flex flex-col">
           <div className="px-3 py-2 border-b border-stone-200 bg-stone-50 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <button

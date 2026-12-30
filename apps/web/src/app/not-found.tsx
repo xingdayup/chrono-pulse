@@ -14,7 +14,7 @@ export default function NotFound() {
       <div className="pt-2">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium"
+          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#F37021] to-[#DD5D10] hover:from-[#FF7D2E] hover:to-[#F37021] text-white text-sm font-semibold"
         >
           <ArrowLeft className="w-4 h-4" />
           返回情报首页

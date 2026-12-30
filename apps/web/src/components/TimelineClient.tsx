@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ExternalLink, FileText, GitCommitHorizontal, Search } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, ExternalLink, Search } from "lucide-react";
 
 import {
   CLAIM_STATUS_META,
@@ -13,7 +13,15 @@ import {
 } from "@/lib/format";
 import type { TimelineEntity } from "@/lib/types";
 
-const KINDS = ["ALL", "POLICY", "COMPETITOR", "CLINICAL_ADOPTION", "SELF_BENCHMARK"] as const;
+const KINDS = [
+  "ALL",
+  "SELF_BENCHMARK",
+  "POLICY",
+  "MARKET_TREND",
+  "COMPETITOR",
+  "CLINICAL_ADOPTION",
+  "TECH_TRACK",
+] as const;
 
 export function TimelineClient({
   entities,
@@ -46,121 +54,106 @@ export function TimelineClient({
   }, [entities, selectedKind, query]);
 
   return (
-    <div className="space-y-6">
-      {/* Filter + Search Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white border border-stone-200/90 rounded-2xl p-4">
-        <div className="flex items-center gap-1.5 flex-wrap">
+    <div className="space-y-10">
+      {/* Minimalist Sticky Filter & Search Bar */}
+      <div className="sticky top-16 z-20 bg-white/95 backdrop-blur-md border-b border-[#e4e6e2] py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar -mb-px">
           {KINDS.map((k) => {
-            const label = k === "ALL" ? "全部实体" : ENTITY_KIND_META[k]?.label || k;
+            const label = k === "ALL" ? "全部" : ENTITY_KIND_META[k]?.label || k;
             const count =
               k === "ALL" ? entities.length : entities.filter((e) => e.kind === k).length;
+            const active = selectedKind === k;
             return (
               <button
                 key={k}
                 type="button"
                 onClick={() => setSelectedKind(k)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                  selectedKind === k
-                    ? "bg-teal-700 text-white border-teal-700"
-                    : "bg-stone-50 text-zinc-600 border-stone-200 hover:bg-stone-100"
+                className={`pb-2 text-sm whitespace-nowrap transition-colors border-b-2 cursor-pointer flex items-baseline gap-1.5 ${
+                  active
+                    ? "border-[#F37021] text-[#121715] font-semibold"
+                    : "border-transparent text-[#58645e] hover:text-[#121715]"
                 }`}
               >
-                {label} <span className="opacity-75 ml-1 tabular-nums">{count}</span>
+                <span>{label}</span>
+                <span className="font-numeral text-base text-[#8a948e]">{count}</span>
               </button>
             );
           })}
         </div>
 
         <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#8a948e] absolute left-0 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="检索实体、别名或事实..."
-            className="w-full pl-9 pr-3 py-1.5 text-sm rounded-xl border border-stone-200 bg-stone-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            placeholder="筛选实体、政策或指标"
+            className="w-full pl-6 pr-2 py-1.5 text-sm border-b border-[#d8dcd7] bg-transparent focus:outline-none focus:border-[#121715] placeholder:text-[#96a09a]"
           />
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center text-sm text-zinc-500">
-          未找到符合条件的纵向实体记录
-        </div>
+        <div className="py-16 text-center text-sm text-[#58645e]">未找到符合条件的纵向实体记录</div>
       ) : (
-        <div className="space-y-5">
+        <div className="divide-y divide-[#e4e6e2]">
           {filtered.map((entity) => {
-            const kindMeta = ENTITY_KIND_META[entity.kind] || {
-              label: entity.kind,
-              short: entity.kind,
-              badgeClass: "bg-stone-100 text-stone-700 border-stone-200",
-            };
+            const kindMeta = ENTITY_KIND_META[entity.kind];
             const unresolvedConflicts = entity.conflicts.filter((cf) => !cf.resolved);
 
             return (
               <article
                 key={entity.id}
-                className="rounded-2xl border border-stone-200/90 bg-white p-5 sm:p-6 space-y-4 shadow-xs"
+                className="py-10 first:pt-2 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
               >
-                {/* Entity Header */}
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-stone-100">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${kindMeta.badgeClass}`}
-                      >
-                        {kindMeta.label}
+                {/* Left 4 cols: Entity Profile Column */}
+                <div className="lg:col-span-4 space-y-3 lg:sticky lg:top-36">
+                  <div className="flex items-center gap-2 text-xs font-medium text-[#58645e]">
+                    <span
+                      className={`w-2 h-2 rounded-full ${kindMeta?.dotClass || "bg-[#006b46]"}`}
+                    />
+                    <span>{kindMeta?.label || entity.kind}</span>
+                    {unresolvedConflicts.length > 0 ? (
+                      <span className="inline-flex items-center gap-1 text-rose-700 font-semibold ml-2">
+                        <AlertTriangle className="w-3 h-3" />
+                        {unresolvedConflicts.length} 项争议
                       </span>
-                      <h2 className="text-lg font-bold text-zinc-900">{entity.canonical_name}</h2>
-                      {unresolvedConflicts.length > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-                          <AlertTriangle className="w-3 h-3" />
-                          {unresolvedConflicts.length} 项口径争议
-                        </span>
-                      ) : null}
-                    </div>
-
-                    {entity.aliases.length > 0 ? (
-                      <div className="text-xs text-zinc-400">
-                        别名：{entity.aliases.join(" / ")}
-                      </div>
-                    ) : null}
-
-                    {entity.summary ? (
-                      <p className="text-sm text-zinc-600 leading-relaxed">{entity.summary}</p>
                     ) : null}
                   </div>
 
-                  <span className="text-xs text-zinc-400 tabular-nums shrink-0">
-                    共 {entity.claims.length} 条时序断言
-                  </span>
+                  <h2 className="font-serif-display text-2xl font-bold text-[#121715] leading-snug">
+                    {entity.canonical_name}
+                  </h2>
+
+                  {entity.aliases.length > 0 ? (
+                    <div className="text-xs text-[#7c8781]">
+                      别名：{entity.aliases.join("、")}
+                    </div>
+                  ) : null}
+
+                  {entity.summary ? (
+                    <p className="text-sm text-[#49554f] leading-[1.8]">{entity.summary}</p>
+                  ) : null}
+
+                  {entity.conflicts.length > 0 ? (
+                    <div className="pt-2 space-y-2">
+                      {entity.conflicts.map((cf) => (
+                        <div
+                          key={cf.id}
+                          className="bg-[#f6f6f3] border-l-2 border-[#F37021] pl-3 py-2 text-xs text-[#3b4640]"
+                        >
+                          <div className="font-semibold text-[#d6570c]">{cf.conflict_type}</div>
+                          <div className="mt-0.5 leading-relaxed">{cf.summary}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
-                {/* Conflicts banner if any */}
-                {entity.conflicts.length > 0 ? (
-                  <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 px-4 py-3 space-y-1.5">
-                    <div className="text-xs font-semibold text-amber-900">演进与冲突记录</div>
-                    {entity.conflicts.map((cf) => (
-                      <div key={cf.id} className="text-xs text-amber-950 flex items-center gap-2">
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white border border-amber-200">
-                          {cf.conflict_type}
-                        </span>
-                        <span>{cf.summary}</span>
-                        {!cf.resolved ? (
-                          <span className="text-rose-700 font-semibold">（未消解）</span>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                {/* Chronological Claims Timeline */}
-                <div className="relative pl-5 space-y-4 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-stone-200">
+                {/* Right 8 cols: Clean Chronological Timeline Rail */}
+                <div className="lg:col-span-8 relative pl-6 sm:pl-8 space-y-8 before:content-[''] before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-[#d8dcd7]">
                   {entity.claims.map((claim) => {
-                    const stMeta = CLAIM_STATUS_META[claim.status] || {
-                      label: claim.status,
-                      className: "bg-stone-100 text-stone-700 border-stone-200",
-                    };
+                    const statusLabel = CLAIM_STATUS_META[claim.status]?.label || claim.status;
                     const isSuperseded = claim.status === "SUPERSEDED";
                     const metricEntries = claim.metric_json
                       ? Object.entries(claim.metric_json).filter(([, v]) => v !== null)
@@ -169,44 +162,57 @@ export function TimelineClient({
                     return (
                       <div
                         key={claim.id}
-                        className={`relative rounded-xl border p-4 space-y-2.5 ${
-                          isSuperseded
-                            ? "border-stone-200/70 bg-stone-50/60 opacity-80"
-                            : "border-stone-200/90 bg-[#fcfcfb]"
-                        }`}
+                        className={`relative space-y-3 ${isSuperseded ? "opacity-55" : ""}`}
                       >
-                        <GitCommitHorizontal className="w-4 h-4 text-teal-700 bg-white rounded-full absolute -left-[25px] top-4" />
+                        {/* Precision node */}
+                        <span
+                          className={`w-[11px] h-[11px] rounded-full border-2 border-white absolute -left-[29px] sm:-left-[37px] top-1.5 ${
+                            isSuperseded
+                              ? "bg-[#b4bcb7]"
+                              : claim.status === "DRAFT_OPINION"
+                                ? "bg-[#F37021]"
+                                : "bg-[#006b46]"
+                          }`}
+                        />
 
-                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-semibold text-zinc-800 tabular-nums">
+                        <div className="flex items-baseline justify-between gap-4 flex-wrap">
+                          <div className="flex items-baseline gap-3 flex-wrap text-xs">
+                            <span className="font-numeral text-lg font-semibold text-[#121715]">
                               {claim.valid_from}
-                              {claim.valid_to ? ` → ${claim.valid_to}` : " 至今"}
+                              {claim.valid_to ? ` – ${claim.valid_to}` : ""}
                             </span>
                             <span
-                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${stMeta.className}`}
+                              className={`font-medium ${
+                                claim.status === "DRAFT_OPINION"
+                                  ? "text-[#d6570c]"
+                                  : claim.status === "DISPUTED"
+                                    ? "text-rose-700"
+                                    : isSuperseded
+                                      ? "text-[#7c8781]"
+                                      : "text-[#006b46]"
+                              }`}
                             >
-                              {stMeta.label}
+                              {statusLabel}
                             </span>
-                            <span className="text-zinc-400">
+                            <span className="text-[#8a948e]">
                               {PERSPECTIVE_LABELS[claim.perspective] || claim.perspective}
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-4 text-xs">
                             <Link
                               href={`/reports/${claim.source_slug}`}
-                              className="inline-flex items-center gap-1 text-teal-700 hover:text-teal-900 font-medium"
+                              className="inline-flex items-center gap-0.5 font-medium text-[#121715] hover:text-[#F37021] transition-colors"
                             >
-                              <FileText className="w-3.5 h-3.5" />
                               {claim.source_slug}
+                              <ArrowUpRight className="w-3.5 h-3.5" />
                             </Link>
                             {claim.evidence_url ? (
                               <a
                                 href={claim.evidence_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-900"
+                                className="inline-flex items-center gap-1 text-[#6d7973] hover:text-[#121715] transition-colors"
                               >
                                 原文
                                 <ExternalLink className="w-3 h-3" />
@@ -216,24 +222,23 @@ export function TimelineClient({
                         </div>
 
                         <p
-                          className={`text-sm leading-relaxed ${
-                            isSuperseded ? "line-through text-zinc-500" : "text-zinc-800"
+                          className={`text-[15px] leading-[1.85] max-w-[66ch] ${
+                            isSuperseded ? "line-through text-[#6d7973]" : "text-[#212a26]"
                           }`}
                         >
                           {claim.claim_text}
                         </p>
 
                         {metricEntries.length > 0 ? (
-                          <div className="flex items-center gap-2 flex-wrap pt-1">
+                          <div className="pt-2 flex flex-wrap gap-x-8 gap-y-3 border-t border-[#eef0ec]">
                             {metricEntries.map(([mk, mv]) => (
-                              <div
-                                key={mk}
-                                className="inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-xs"
-                              >
-                                <span className="text-zinc-500">{formatMetricKey(mk)}</span>
-                                <span className="font-semibold text-teal-800 tabular-nums">
+                              <div key={mk} className="space-y-0.5">
+                                <div className="font-numeral text-2xl font-semibold text-[#006b46] leading-none">
                                   {typeof mv === "number" ? formatNumber(mv) : String(mv)}
-                                </span>
+                                </div>
+                                <div className="text-[11px] text-[#6d7973]">
+                                  {formatMetricKey(mk)}
+                                </div>
                               </div>
                             ))}
                           </div>

@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { ArrowRight, Calendar, Compass, GitBranch, Layers, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, ShieldAlert } from "lucide-react";
 
+import { HomePulseDesk } from "@/components/HomePulseDesk";
+import { IssueCoverArtwork } from "@/components/IssueCoverArtwork";
 import { ReportArchiveClient } from "@/components/ReportArchiveClient";
 import { fetchPublicReports, fetchPublicTimeline } from "@/lib/api";
-import { ENTITY_KIND_META, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import type { PublicReportSummary, TimelineEntity } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -20,135 +22,113 @@ export default async function HomePage() {
   }
 
   const latest = reports[0] ?? null;
-  const kindCounts = {
-    POLICY: timeline.filter((e) => e.kind === "POLICY").length,
-    COMPETITOR: timeline.filter((e) => e.kind === "COMPETITOR").length,
-    CLINICAL_ADOPTION: timeline.filter((e) => e.kind === "CLINICAL_ADOPTION").length,
-    SELF_BENCHMARK: timeline.filter((e) => e.kind === "SELF_BENCHMARK").length,
-  };
   const totalClaims = timeline.reduce((acc, e) => acc + e.claims.length, 0);
 
+  const [issueYear, issueMonth] = latest
+    ? latest.window_start.split("-").slice(0, 2)
+    : ["2026", "00"];
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10">
-      {loadError ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 shrink-0" />
-          <span>后端 API 暂不可用：{loadError}（请确认 FastAPI 已启动并检查 API_BASE_URL）</span>
-        </div>
-      ) : null}
+    <div className="bg-white">
+      {/* Sunlit Architectural Monograph Front Page */}
+      <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-10 pb-16 sm:pt-14 sm:pb-20">
+        {loadError ? (
+          <div className="mb-8 border-l-2 border-rose-600 bg-rose-50/70 px-4 py-3 text-sm text-rose-900 flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>后端 API 暂不可用：{loadError}（请检查 FastAPI 与 API_BASE_URL）</span>
+          </div>
+        ) : null}
 
-      {/* Editorial Hero */}
-      <section className="rounded-3xl border border-stone-200/90 bg-white overflow-hidden shadow-xs">
-        <div className="grid grid-cols-1 lg:grid-cols-12">
-          <div className="lg:col-span-8 p-6 sm:p-8 lg:p-10 space-y-5">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200/80 px-3 py-1 rounded-full">
-              <Compass className="w-3.5 h-3.5" />
-              政 · 行 · 竞 · 客 · 我 五情公开情报台
-            </div>
-
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+          {/* Left 7 Columns: Editorial Headline & Restrained Reading Entry */}
+          <div className="lg:col-span-7 space-y-7 reveal-1">
             {latest ? (
               <>
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-zinc-500 flex items-center gap-2 flex-wrap tabular-nums">
-                    <span className="uppercase tracking-wider text-teal-700 font-semibold">
-                      最新一期
-                    </span>
-                    <span>·</span>
-                    <span>
-                      窗口 {latest.window_start} ~ {latest.window_end}
-                    </span>
-                    <span>·</span>
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {formatDateTime(latest.published_at)}
-                    </span>
-                  </div>
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 leading-tight">
-                    {latest.title}
-                  </h1>
+                <div className="flex items-center gap-3 text-xs text-[#58645e]">
+                  <span className="inline-block w-2 h-2 rounded-full bg-[#F37021]" />
+                  <span className="font-medium text-[#121715]">
+                    {latest.run_type === "MONTHLY" ? "最新一期月度五情报告" : "最新专题调研"}
+                  </span>
+                  <span className="text-[#c5cbc7]">/</span>
+                  <span className="tabular-nums">
+                    {latest.window_start} 至 {latest.window_end}
+                  </span>
                 </div>
 
+                <h1 className="font-serif-display text-3xl sm:text-[42px] font-bold text-[#121715] leading-[1.24] tracking-tight">
+                  {latest.title}
+                </h1>
+
                 {latest.summary ? (
-                  <p className="text-sm sm:text-[15px] text-zinc-600 leading-relaxed max-w-2xl">
+                  <p className="text-[15px] sm:text-base text-[#49554f] leading-[1.9] max-w-[58ch]">
                     {latest.summary}
                   </p>
                 ) : null}
 
-                <div className="flex items-center gap-3 pt-1 flex-wrap">
+                <div className="flex items-center gap-6 pt-2 flex-wrap">
                   <Link
                     href={`/reports/${latest.slug}`}
-                    className="inline-flex items-center gap-2 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-colors shadow-xs"
+                    className="inline-flex items-center gap-2 bg-[#F37021] hover:bg-[#d6570c] text-white text-sm font-medium px-6 py-3 rounded-[8px] transition-colors"
                   >
-                    阅读本期完整五情报告
-                    <ArrowRight className="w-4 h-4" />
+                    阅读本期报告
+                    <ArrowUpRight className="w-4 h-4" />
                   </Link>
                   <Link
                     href="/timeline"
-                    className="inline-flex items-center gap-2 bg-stone-100 hover:bg-stone-200/80 text-zinc-800 text-sm font-medium px-4 py-2.5 rounded-xl transition-colors"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[#121715] hover:text-[#006b46] border-b border-[#121715]/30 hover:border-[#006b46] pb-0.5 transition-colors"
                   >
-                    <GitBranch className="w-4 h-4 text-teal-700" />
-                    查看纵向演进时间轴
+                    查看纵向演进台账
                   </Link>
+                </div>
+
+                <div className="pt-6 border-t border-[#e4e6e2] flex flex-wrap items-center gap-x-8 gap-y-2 text-xs text-[#6d7973]">
+                  <span>
+                    刊发时间 <strong className="font-medium text-[#121715] ml-1 tabular-nums">{formatDateTime(latest.published_at)}</strong>
+                  </span>
+                  <span>
+                    观察维度 <strong className="font-medium text-[#121715] ml-1">政情、行情、竞情、客情、我情</strong>
+                  </span>
                 </div>
               </>
             ) : (
-              <div className="space-y-3">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">
-                  九脉 · 健康 AI 行业自动化五情情报站
+              <div className="space-y-5">
+                <h1 className="font-serif-display text-3xl sm:text-4xl font-bold text-[#121715] leading-tight">
+                  面向华润三九的健康 AI 行业五情情报站
                 </h1>
-                <p className="text-sm text-zinc-600 leading-relaxed max-w-2xl">
-                  持续追踪健康 AI 行业在政情、行情、竞情、客情及华润三九公开对标（我情）五个维度的关键动态。当前尚未发布首期报告，请登录管理后台启动调研并审校发布。
+                <p className="text-base text-[#58645e] leading-relaxed max-w-[56ch]">
+                  按月追踪健康 AI 领域的政策审评、资本与行业趋势、头部厂商动态、临床支付演变以及华润三九公开对标进展。
                 </p>
+                <Link
+                  href="/admin/runs"
+                  className="inline-flex items-center gap-2 bg-[#F37021] hover:bg-[#d6570c] text-white text-sm font-medium px-6 py-3 rounded-[8px] transition-colors"
+                >
+                  进入审校后台启动首期调研
+                  <ArrowUpRight className="w-4 h-4" />
+                </Link>
               </div>
             )}
           </div>
 
-          {/* Right Longitudinal Wiki Snapshot Panel */}
-          <div className="lg:col-span-4 bg-stone-50/90 border-t lg:border-t-0 lg:border-l border-stone-200/80 p-6 sm:p-8 flex flex-col justify-between gap-6">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-teal-700" />
-                  纵向时序知识台账
-                </span>
-                <span className="text-xs text-teal-700 font-semibold tabular-nums">
-                  {timeline.length} 实体 · {totalClaims} 断言
-                </span>
-              </div>
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                每篇终审报告发布后自动增量编译至纵向台账，持续追踪政策状态演进、竞品指标更新与跨月口径冲突。
-              </p>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                {(Object.keys(kindCounts) as Array<keyof typeof kindCounts>).map((k) => {
-                  const meta = ENTITY_KIND_META[k];
-                  return (
-                    <Link
-                      key={k}
-                      href={`/timeline?kind=${k}`}
-                      className="rounded-xl bg-white border border-stone-200/90 px-3 py-2.5 hover:border-teal-600/50 transition-colors"
-                    >
-                      <div className="text-[11px] text-zinc-500">{meta.label}</div>
-                      <div className="text-xl font-bold text-zinc-900 mt-0.5 tabular-nums">
-                        {kindCounts[k]}
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-
-            <Link
-              href="/timeline"
-              className="text-xs font-semibold text-teal-700 hover:text-teal-900 inline-flex items-center gap-1"
-            >
-              进入完整纵向演进视图 <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+          {/* Right 5 Columns: Singular Sculptural CR Lattice Monograph Cover */}
+          <div className="lg:col-span-5 reveal-2">
+            <IssueCoverArtwork
+              slug={latest?.slug ?? null}
+              issueYear={issueYear}
+              issueMonth={issueMonth}
+              entityCount={timeline.length}
+              claimCount={totalClaims}
+              reportCount={reports.length}
+            />
           </div>
         </div>
       </section>
 
-      {/* Report Archive with Filter */}
+      {/* Interactive Five-Pulse Live Editorial Index */}
+      <div className="reveal-3">
+        <HomePulseDesk entities={timeline} />
+      </div>
+
+      {/* Architectural Published Issues Archive */}
       <ReportArchiveClient reports={reports} />
     </div>
   );

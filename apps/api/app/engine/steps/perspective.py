@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.core.errors import StepExecutionError
-from app.db.enums import ErrorCategory, StepName
+from app.db.enums import ErrorCategory, RunType, StepName
 from app.engine.store import EvidenceDraft, FindingDraft, RunRecord
 from app.llm.deepseek import LLMClient
 from app.llm.prompts import (
@@ -271,9 +271,9 @@ async def run_perspective_step(
     queries: list[str] = persp_plan["search_queries"]
     focus_questions: list[str] = persp_plan["focus_questions"]
 
-    # 1A. Optional direct CNINFO statutory disclosure & investor Q&A channel (COMPANY / COMPETITOR)
+    # 1A. Optional direct CNINFO statutory disclosure channel (MONTHLY runs only)
     cninfo_hits: list[SearchHit] = []
-    if cninfo_enabled and disclosure_client is not None:
+    if cninfo_enabled and disclosure_client is not None and run.run_type != RunType.SPECIAL.value:
         tickers = _tickers_for_perspective(perspective, retrieval_cfg)
         if tickers:
             try:
@@ -443,6 +443,7 @@ async def run_perspective_step(
         window_end=run.window_end,
         focus_questions=focus_questions,
         numbered_sources=numbered_sources,
+        run_type=run.run_type,
     )
     draft, u1 = await llm.complete_json(model, messages, PerspectiveDraftOutput)
     usages.append(u1)

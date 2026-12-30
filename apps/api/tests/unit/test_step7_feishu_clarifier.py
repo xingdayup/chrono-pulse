@@ -518,3 +518,41 @@ def test_build_review_card_handles_quiet_perspectives_cleanly() -> None:
     card = build_review_card(report=rep, public_base_url="http://localhost:3000")
     assert card["schema"] == "2.0"
     assert "未监测到公开重大变化" in card["body"]["elements"][0]["content"]
+
+
+def test_special_run_type_specializes_plan_and_synthesis_prompts() -> None:
+    from app.llm.prompts import build_plan_messages, build_synthesis_messages
+
+    plan_msgs = build_plan_messages(
+        topic="2026 WAIC 医疗健康论坛专题调研",
+        question="分析 WAIC 医疗健康论坛的核心发布",
+        window_start=date(2026, 7, 1),
+        window_end=date(2026, 8, 15),
+        competitors=["讯飞医疗"],
+        run_type="SPECIAL",
+    )
+    assert "专题模式强约束" in plan_msgs[0]["content"]
+
+    syn_special = build_synthesis_messages(
+        topic="2026 WAIC 医疗健康论坛专题调研",
+        window_start=date(2026, 7, 1),
+        window_end=date(2026, 8, 15),
+        findings_by_perspective={"POLITICS": []},
+        no_major_changes_perspectives=["COMPANY"],
+        numbered_refs=[],
+        run_type="SPECIAL",
+    )
+    assert "专题维度研判" in syn_special[0]["content"]
+    assert "本月趋势解读" not in syn_special[0]["content"]
+    assert "围绕本专题在公开信源中未监测到直接关联的重大披露" in syn_special[0]["content"]
+
+    syn_monthly = build_synthesis_messages(
+        topic="2026-11 月报",
+        window_start=date(2026, 11, 1),
+        window_end=date(2026, 11, 30),
+        findings_by_perspective={"POLITICS": []},
+        no_major_changes_perspectives=[],
+        numbered_refs=[],
+        run_type="MONTHLY",
+    )
+    assert "本月趋势解读" in syn_monthly[0]["content"]

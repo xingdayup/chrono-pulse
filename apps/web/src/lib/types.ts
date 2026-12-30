@@ -56,7 +56,14 @@ export interface TimelineConflict {
 
 export interface TimelineEntity {
   id: number;
-  kind: "POLICY" | "COMPETITOR" | "CLINICAL_ADOPTION" | "SELF_BENCHMARK" | string;
+  kind:
+    | "POLICY"
+    | "MARKET_TREND"
+    | "COMPETITOR"
+    | "CLINICAL_ADOPTION"
+    | "SELF_BENCHMARK"
+    | "TECH_TRACK"
+    | string;
   canonical_name: string;
   slug: string;
   aliases: string[];

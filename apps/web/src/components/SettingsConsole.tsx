@@ -90,7 +90,7 @@ export function SettingsConsole({ initialData }: { initialData: AdminSettingsRes
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Header + Live Scheduler Status */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+      <div className="border border-[#e4e6e2] bg-white rounded-[10px] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-zinc-900">系统设置与月度定时调度</h1>
           <p className="text-xs text-zinc-500 mt-1">
@@ -191,7 +191,7 @@ export function SettingsConsole({ initialData }: { initialData: AdminSettingsRes
             type="button"
             disabled={savingSection !== null}
             onClick={() => saveSection("schedule", schedule)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#007943] hover:bg-[#005C33] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             {savingSection === "schedule" ? "保存中..." : "保存并热更新调度"}
@@ -330,7 +330,7 @@ export function SettingsConsole({ initialData }: { initialData: AdminSettingsRes
             type="button"
             disabled={savingSection !== null}
             onClick={() => saveSection("retrieval", retrieval)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#007943] hover:bg-[#005C33] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             {savingSection === "retrieval" ? "保存中..." : "保存信源策略"}
@@ -394,7 +394,7 @@ export function SettingsConsole({ initialData }: { initialData: AdminSettingsRes
             type="button"
             disabled={savingSection !== null}
             onClick={() => saveSection("llm", llm)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#007943] hover:bg-[#005C33] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             保存模型配置
@@ -450,7 +450,7 @@ export function SettingsConsole({ initialData }: { initialData: AdminSettingsRes
             type="button"
             disabled={savingSection !== null}
             onClick={() => saveSection("clarifier", clarifier)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#007943] hover:bg-[#005C33] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             保存澄清策略
@@ -481,7 +481,7 @@ export function SettingsConsole({ initialData }: { initialData: AdminSettingsRes
             onClick={() =>
               saveSection("feishu", { allowed_open_ids: linesToList(feishuOpenIdsText) })
             }
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#007943] hover:bg-[#005C33] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             保存飞书白名单

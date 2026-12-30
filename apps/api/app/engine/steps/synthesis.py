@@ -90,6 +90,7 @@ async def run_synthesis_step(
         findings_by_perspective=findings_by_perspective,
         no_major_changes_perspectives=no_major_changes,
         numbered_refs=numbered_refs,
+        run_type=run.run_type,
         wiki_memory=wiki_memory,
     )
     out, usage = await llm.complete_json(model, msgs, SynthesisOutput)

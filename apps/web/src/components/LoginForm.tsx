@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, LogIn, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 
 export function LoginForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
@@ -39,28 +39,25 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <div className="space-y-1.5">
-        <label htmlFor="admin-password" className="block text-xs font-semibold text-zinc-700">
-          管理员口令（.env ADMIN_PASSWORD）
+    <form onSubmit={onSubmit} className="space-y-5">
+      <div className="space-y-2">
+        <label htmlFor="admin-password" className="block text-xs font-medium text-[#121715]">
+          管理员口令
         </label>
-        <div className="relative">
-          <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            id="admin-password"
-            type="password"
-            autoFocus
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="请输入管理员口令"
-            className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
-          />
-        </div>
+        <input
+          id="admin-password"
+          type="password"
+          autoFocus
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="请输入 .env 中的 ADMIN_PASSWORD"
+          className="w-full px-3.5 py-2.5 text-sm rounded-[8px] border border-[#d8dcd7] bg-[#fafaf8] focus:bg-white focus:outline-none focus:border-[#121715]"
+        />
       </div>
 
       {error ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-center gap-2">
+        <div className="border-l-2 border-rose-600 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -69,10 +66,9 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
       <button
         type="submit"
         disabled={submitting}
-        className="w-full inline-flex items-center justify-center gap-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-medium py-2.5 rounded-xl transition-colors cursor-pointer"
+        className="w-full bg-[#F37021] hover:bg-[#d6570c] disabled:opacity-60 text-white text-sm font-medium py-2.5 rounded-[8px] transition-colors cursor-pointer"
       >
-        <LogIn className="w-4 h-4" />
-        {submitting ? "验证中..." : "登录审校与管理后台"}
+        {submitting ? "验证中..." : "登录后台"}
       </button>
     </form>
   );

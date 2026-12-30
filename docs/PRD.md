@@ -123,11 +123,13 @@ flowchart TD
 ### 4.1 纵向时序知识库（Longitudinal Health-AI Wiki）与跨月冲突 Lint
 解决传统 RAG “新旧政策混答、跨月无记忆”的核心痛点，从 V1 数据模型即原生支持纵向追踪：
 
-- **四类纵向档案实体**：
-  1. `POLICY`（政策与审批演进线，如“AI 辅助诊断医保立项”“医疗大模型三类证审评”）
-  2. `COMPETITOR`（头部健康 AI / 药企厂商档案，如讯飞医疗、联影、卫宁、云南白药等）
-  3. `CLINICAL_ADOPTION`（医院采购标杆、临床落地瓶颈与付费机制演进）
-  4. `SELF_BENCHMARK`（华润三九公开健康 AI / 数智化布局与外部对标基线）
+- **六类纵向档案实体**：
+  1. `SELF_BENCHMARK`（我情：华润三九公开健康 AI / 数智化布局与外部对标基线）
+  2. `POLICY`（政情：政策与审批演进线，如“AI 辅助诊断医保立项”“医疗大模型三类证审评”）
+  3. `MARKET_TREND`（行情：投融资、市场规模、付费机制与商业化模式演进）
+  4. `COMPETITOR`（竞情：头部健康 AI / 药企厂商档案，如讯飞医疗、联影、卫宁、云南白药等）
+  5. `CLINICAL_ADOPTION`（客情：医院采购标杆、临床循证与医患真实采纳演进）
+  6. `TECH_TRACK`（技术与产品赛道：AI 影像、AI 病理、中医大模型、智慧药房、慢病管理 Agent 等跨厂商技术演进）
 - **时序知识条目（`knowledge_claims`）核心字段**：
   - `entity_id`, `perspective`, `claim_text`, `metric_json`（可选结构化指标如市场规模/营收/审批数）
   - `valid_from`, `valid_to`（有效时间窗）

@@ -20,11 +20,13 @@ def build_wiki_compile_messages(
         "提取高价值、可跨月追踪的实体与时序事实条目（knowledge_claims）。\n"
         "严格遵循以下规则：\n"
         "1. 唯一事实来源：严格以 `published_markdown` 终审口径为准，严禁编造未出现的内容。\n"
-        "2. 四类实体 `entity_kind`：\n"
+        "2. 六类实体 `entity_kind`：\n"
         "   - `POLICY`：具体政策/法规/指导原则/医保或审评规则（如AI+医疗实施意见、注册原则）\n"
+        "   - `MARKET_TREND`：行业行情/投融资/市场规模/支付与商业化演进（付费机制等）\n"
         "   - `COMPETITOR`：具体健康AI或药企/互联网医疗厂商（如讯飞/联影/卫宁/阿里/京东/阿福）\n"
-        "   - `CLINICAL_ADOPTION`：医院采购/临床落地/用户采纳/支付机制演进议题\n"
+        "   - `CLINICAL_ADOPTION`：医院招标采购/临床循证评价/医生与患者真实采纳反馈\n"
         "   - `SELF_BENCHMARK`：华润三九公开健康AI与数智化布局\n"
+        "   - `TECH_TRACK`：跨厂商技术与产品赛道（AI影像/病理/中医大模型/智慧药房/脑机接口）\n"
         "3. 实体归一（闭集优先）：先检查 `existing_entities`（含 aliases 别名），"
         "若命中同一现实实体，必须填写其 `existing_entity_id` 并沿用 `canonical_name`；"
         "只有确属新实体时才设 `existing_entity_id = null`。\n"
@@ -37,7 +39,8 @@ def build_wiki_compile_messages(
         "8. `entity_summary`：写该实体的整体一句话定位/核心画像（而非单条零散细碎消息），"
         "同一实体多条断言应给出一致的实体概览。\n"
         '仅输出严格JSON：{"claims": [{"existing_entity_id": int|null, '
-        '"entity_kind": "POLICY|COMPETITOR|CLINICAL_ADOPTION|SELF_BENCHMARK", '
+        '"entity_kind": "POLICY|MARKET_TREND|COMPETITOR|CLINICAL_ADOPTION'
+        '|SELF_BENCHMARK|TECH_TRACK", '
         '"canonical_name": str, "aliases": [str], "entity_summary": str, '
         '"perspective": "POLITICS|MARKET|COMPETITOR|CUSTOMER|COMPANY", '
         '"claim_text": str, "metric_json": dict|null, "valid_from": "YYYY-MM-DD"|null, '

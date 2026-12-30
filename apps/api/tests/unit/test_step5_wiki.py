@@ -657,3 +657,22 @@ async def test_entity_summary_is_not_overwritten_by_trailing_claim_in_same_batch
     assert res.claims_inserted == 2
     ent = next(iter(repo.entities.values()))
     assert ent.summary == "华润三九围绕“AI智数化建设”推进十五五战略与智能制造"
+
+
+def test_six_entity_kinds_parse_cleanly() -> None:
+    kinds = (
+        "POLICY",
+        "MARKET_TREND",
+        "COMPETITOR",
+        "CLINICAL_ADOPTION",
+        "SELF_BENCHMARK",
+        "TECH_TRACK",
+    )
+    for kind in kinds:
+        item = ExtractedWikiClaim(
+            entity_kind=kind,  # type: ignore[arg-type]
+            canonical_name=f"测试实体-{kind}",
+            perspective="MARKET",
+            claim_text="这是一条合法的测试断言文本。",
+        )
+        assert item.entity_kind == EntityKind(kind)

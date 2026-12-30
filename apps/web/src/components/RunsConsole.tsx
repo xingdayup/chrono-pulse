@@ -125,7 +125,7 @@ export function RunsConsole({ initialRuns }: { initialRuns: RunSummary[] }) {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {/* Header + Manual Monthly Trigger */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+      <div className="border border-[#e4e6e2] bg-white rounded-[10px] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-zinc-900">调研任务与断点续跑台</h1>
           <p className="text-xs text-zinc-500 mt-1">
@@ -144,7 +144,7 @@ export function RunsConsole({ initialRuns }: { initialRuns: RunSummary[] }) {
           <button
             type="submit"
             disabled={busy !== null}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[8px] bg-[#F37021] hover:bg-[#d6570c] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" />
             {busy === "trigger" ? "派发中..." : "手动触发月报"}
@@ -197,7 +197,7 @@ export function RunsConsole({ initialRuns }: { initialRuns: RunSummary[] }) {
       </div>
 
       {/* Runs Table */}
-      <div className="rounded-2xl border border-stone-200/90 bg-white overflow-hidden shadow-xs">
+      <div className="border border-[#e4e6e2] bg-white rounded-[10px] overflow-hidden">
         {visibleRuns.length === 0 ? (
           <div className="p-12 text-center text-sm text-zinc-500">当前筛选条件下暂无调研任务</div>
         ) : (
@@ -280,7 +280,7 @@ export function RunsConsole({ initialRuns }: { initialRuns: RunSummary[] }) {
                       {run.report_id ? (
                         <Link
                           href={`/review/${run.report_id}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#007943] hover:bg-[#005C33] text-white text-xs font-semibold"
                         >
                           <FileEdit className="w-3.5 h-3.5" />
                           进入审校
