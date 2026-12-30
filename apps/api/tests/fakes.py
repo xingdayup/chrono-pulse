@@ -46,7 +46,7 @@ from app.schemas.api import (
     RunSummaryDTO,
     StepDTO,
 )
-from app.schemas.config import EffectiveConfig
+from app.schemas.config import SECTION_MODELS, EffectiveConfig
 from app.schemas.llm_io import (
     CitationRef,
     DraftFinding,
@@ -447,9 +447,76 @@ class InMemoryPortalStore:
 
     def __init__(self, repo: InMemoryRunRepository) -> None:
         self._repo = repo
+        self.settings_overrides: dict[str, dict[str, Any]] = {}
+        self.settings_versions: dict[str, int] = {k: 0 for k in SECTION_MODELS}
 
     async def load_effective_config(self, env: EnvSettings) -> EffectiveConfig:
-        return EffectiveConfig.from_env_and_overrides(env)
+        eff, _ = await self.get_settings_bundle(env)
+        return eff
+
+    async def get_settings_bundle(
+        self, env: EnvSettings
+    ) -> tuple[EffectiveConfig, dict[str, int]]:
+        eff = EffectiveConfig.from_env_and_overrides(env, self.settings_overrides)
+        return eff, dict(self.settings_versions)
+
+    async def update_setting_section(
+        self,
+        section: str,
+        *,
+        value: dict[str, Any],
+        expected_version: int,
+        env: EnvSettings,
+        actor: Actor,
+    ) -> tuple[EffectiveConfig, dict[str, int]]:
+        model_cls = SECTION_MODELS.get(section)
+        if model_cls is None:
+            raise NotFoundError(f"Unknown settings section: {section!r}")
+        validated = model_cls.model_validate(value)
+        current_ver = self.settings_versions.get(section, 0)
+        if current_ver != expected_version:
+            raise ConflictError(
+                f"Settings version conflict for {section!r}: "
+                f"expected {expected_version}, current is {current_ver}."
+            )
+        self.settings_overrides[section] = validated.model_dump(mode="json")
+        self.settings_versions[section] = current_ver + 1
+        self._repo.audit_logs.append(
+            {
+                "actor_id": actor.actor_id,
+                "action": "update_settings",
+                "target_id": section,
+                "version": self.settings_versions[section],
+            }
+        )
+        return await self.get_settings_bundle(env)
+
+    async def is_registered_artifact(self, sha256: str) -> bool:
+        normalized = sha256.strip().lower()
+        for ev_list in self._repo.evidences.values():
+            for ev in ev_list:
+                if ev.snapshot_sha == normalized or ev.figure_sha == normalized:
+                    return True
+        return False
+
+    async def recover_interrupted_state(self) -> tuple[int, list[int]]:
+        recovered = 0
+        for rid, run in self._repo.runs.items():
+            if run.status == RunStatus.RUNNING.value:
+                run.status = RunStatus.FAILED.value
+                recovered += 1
+                for step in self._repo.steps.get(rid, {}).values():
+                    if step.status == StepStatus.RUNNING.value:
+                        step.status = StepStatus.FAILED.value
+                        step.error_category = ErrorCategory.INTERRUPTED.value
+                        step.error_summary = "Interrupted on restart."
+        pending_wiki = [
+            rep.id
+            for rep in self._repo.reports.values()
+            if rep.status == ReportStatus.PUBLISHED.value
+            and rep.wiki_sync_status == WikiSyncStatus.PENDING.value
+        ]
+        return recovered, pending_wiki
 
     def _run_detail(self, run_id: int) -> RunDetailDTO:
         run = self._repo.runs[run_id]

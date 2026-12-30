@@ -1,8 +1,11 @@
-"""Effective non-secret configuration schema used for config_snapshot."""
+"""Effective non-secret configuration schema used for app_settings and config_snapshot."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from apscheduler.triggers.cron import CronTrigger
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.config import EnvSettings
 from app.retrieval.cninfo import DEFAULT_COMPANY_TICKERS, DEFAULT_COMPETITOR_TICKERS
@@ -14,22 +17,50 @@ from app.retrieval.policy import (
 
 
 class TickerConfig(BaseModel):
-    code: str
-    name: str
-    column: str = "szse"
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=16)
+    name: str = Field(min_length=1, max_length=64)
+    column: str = Field(default="szse", pattern=r"^(szse|sse)$")
 
 
 class ScheduleConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool = True
     cron: str = "0 9 1 * *"
     timezone: str = "Asia/Shanghai"
 
+    @field_validator("cron")
+    @classmethod
+    def _validate_cron(cls, v: str) -> str:
+        cleaned = v.strip()
+        try:
+            CronTrigger.from_crontab(cleaned)
+        except Exception as exc:
+            raise ValueError(f"Invalid 5-field cron expression {cleaned!r}: {exc}") from exc
+        return cleaned
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, v: str) -> str:
+        cleaned = v.strip()
+        try:
+            ZoneInfo(cleaned)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError(f"Unknown IANA timezone {cleaned!r}") from exc
+        return cleaned
+
 
 class PerspectiveRetrievalConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     authoritative_domains: list[str] = Field(default_factory=list)
 
 
 class RetrievalConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     perspectives: dict[str, PerspectiveRetrievalConfig] = Field(
         default_factory=lambda: {
             k: PerspectiveRetrievalConfig(authoritative_domains=list(v))
@@ -57,16 +88,44 @@ class RetrievalConfig(BaseModel):
 
 
 class LlmConfig(BaseModel):
-    text_model: str = "deepseek-v4-pro"
-    fast_model: str = "deepseek-flash"
-    vision_model: str = "deepseek-flash"
+    model_config = ConfigDict(extra="forbid")
+
+    text_model: str = Field(default="deepseek-v4-pro", min_length=1, max_length=128)
+    fast_model: str = Field(default="deepseek-flash", min_length=1, max_length=128)
+    vision_model: str = Field(default="deepseek-flash", min_length=1, max_length=128)
     vision_budget_per_perspective: int = Field(default=2, ge=0, le=5)
 
 
+class ClarifierConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_rounds: int = Field(default=2, ge=1, le=3)
+    session_ttl_minutes: int = Field(default=30, ge=5, le=180)
+
+
+class FeishuConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allowed_open_ids: list[str] = Field(default_factory=list)
+
+
+SECTION_MODELS: dict[str, type[BaseModel]] = {
+    "schedule": ScheduleConfig,
+    "retrieval": RetrievalConfig,
+    "llm": LlmConfig,
+    "clarifier": ClarifierConfig,
+    "feishu": FeishuConfig,
+}
+
+
 class EffectiveConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     llm: LlmConfig = Field(default_factory=LlmConfig)
+    clarifier: ClarifierConfig = Field(default_factory=ClarifierConfig)
+    feishu: FeishuConfig = Field(default_factory=FeishuConfig)
 
     @classmethod
     def from_env_and_overrides(
@@ -74,7 +133,10 @@ class EffectiveConfig(BaseModel):
         env: EnvSettings,
         db_overrides: dict[str, dict] | None = None,
     ) -> EffectiveConfig:
-        base = {
+        default_open_ids = [
+            item.strip() for item in env.feishu_allowed_open_ids.split(",") if item.strip()
+        ]
+        base: dict[str, dict] = {
             "schedule": {
                 "enabled": env.monthly_schedule_enabled,
                 "cron": env.monthly_schedule_cron,
@@ -87,6 +149,8 @@ class EffectiveConfig(BaseModel):
                 "vision_model": env.deepseek_vision_model,
                 "vision_budget_per_perspective": 2,
             },
+            "clarifier": ClarifierConfig().model_dump(),
+            "feishu": {"allowed_open_ids": default_open_ids},
         }
         for section, override in (db_overrides or {}).items():
             if section in base and isinstance(override, dict):

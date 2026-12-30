@@ -34,6 +34,8 @@ def build_wiki_compile_messages(
         "其余现行政策/产品/数据标 `ACTIVE`。\n"
         "6. `ref_numbers`：填写正文对应的参考编号列表（如 `[1, 2]`），无编号可为空数组。\n"
         "7. `metric_json`：含关键量化数字（医生数/用户数/准确率等）时结构化写入字典，否则 null。\n"
+        "8. `entity_summary`：写该实体的整体一句话定位/核心画像（而非单条零散细碎消息），"
+        "同一实体多条断言应给出一致的实体概览。\n"
         '仅输出严格JSON：{"claims": [{"existing_entity_id": int|null, '
         '"entity_kind": "POLICY|COMPETITOR|CLINICAL_ADOPTION|SELF_BENCHMARK", '
         '"canonical_name": str, "aliases": [str], "entity_summary": str, '

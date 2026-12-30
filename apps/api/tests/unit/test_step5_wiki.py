@@ -215,6 +215,8 @@ class InMemoryWikiRepository:
                 for a in dict.fromkeys([*ent.aliases, *spec.aliases])
                 if a and a != ent.canonical_name
             ]
+            if not ent.summary.strip() and spec.entity_summary.strip():
+                ent.summary = spec.entity_summary.strip()
             touched.add(ent.id)
 
             claim = _MemClaim(
@@ -576,3 +578,82 @@ async def test_policy_evolution_contradiction_and_overwrite_republish_rollback()
     # Policy claim 1 remains cleanly SUPERSEDED by the new Month 2 v2 claim
     assert repo.claims[1].status == ClaimStatus.SUPERSEDED.value
     assert repo.claims[1].superseded_by_id in repo.claims
+
+
+@pytest.mark.asyncio
+async def test_entity_summary_is_not_overwritten_by_trailing_claim_in_same_batch() -> None:
+    """Regression: multiple claims for one entity must keep the primary summary, not trailing."""
+    repo = InMemoryWikiRepository()
+    repo.snapshots[1] = PublishedReportSnapshot(
+        report_id=1,
+        run_id=10,
+        slug="monthly-2026-11",
+        topic="2026-11 健康AI月报",
+        window_start=date(2026, 11, 1),
+        window_end=date(2026, 11, 30),
+        published_version=1,
+        published_markdown="华润三九 AI 战略 [1]；招聘动态 [2]。",
+        ref_anchors=[
+            RefAnchor(
+                1,
+                101,
+                "https://static.cninfo.com.cn/1.pdf",
+                "投资者关系记录",
+                "巨潮资讯",
+                date(2026, 11, 26),
+                "AI智数化列为十五五战略重点",
+            ),
+            RefAnchor(
+                2,
+                102,
+                "https://example.com/jobs",
+                "招聘快照",
+                "第三方",
+                date(2026, 11, 27),
+                "招聘软件开发岗位",
+            ),
+        ],
+        text_model="deepseek-v4-pro",
+        fast_model="deepseek-flash",
+    )
+    llm = _ScriptedWikiLLM(
+        compile_responses=[
+            WikiCompileOutput(
+                claims=[
+                    ExtractedWikiClaim(
+                        existing_entity_id=None,
+                        entity_kind=EntityKind.SELF_BENCHMARK,
+                        canonical_name="华润三九",
+                        aliases=["华润三九医药"],
+                        entity_summary="华润三九围绕“AI智数化建设”推进十五五战略与智能制造",
+                        perspective="COMPANY",
+                        claim_text="华润三九将AI智数化建设列为十五五战略重点。",
+                        valid_from=date(2026, 11, 26),
+                        status=ClaimStatus.ACTIVE,
+                        ref_numbers=[1],
+                    ),
+                    ExtractedWikiClaim(
+                        existing_entity_id=None,
+                        entity_kind=EntityKind.SELF_BENCHMARK,
+                        canonical_name="华润三九",
+                        aliases=[],
+                        entity_summary=(
+                            "一条很长很长的尾部招聘摘要试图因为字数更长而覆盖华润三九主定位画像"
+                        ),
+                        perspective="COMPANY",
+                        claim_text="第三方招聘快照显示数字化方向岗位需求。",
+                        valid_from=date(2026, 11, 27),
+                        status=ClaimStatus.ACTIVE,
+                        ref_numbers=[2],
+                    ),
+                ]
+            )
+        ],
+        lint_responses=[],
+    )
+    svc = WikiService(repo=repo, llm=llm)
+    res = await svc.sync_report(1)
+    assert res.entities_touched == 1
+    assert res.claims_inserted == 2
+    ent = next(iter(repo.entities.values()))
+    assert ent.summary == "华润三九围绕“AI智数化建设”推进十五五战略与智能制造"

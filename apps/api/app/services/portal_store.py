@@ -1,23 +1,42 @@
-"""Minimal portal store & services for runs, reports, settings snapshot, and public queries."""
+"""Portal store & services for runs, reports, settings, artifacts, recovery, and public queries."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import month_window, utc_now
 from app.core.config import EnvSettings
 from app.core.errors import ConflictError, NotFoundError
-from app.db.enums import ReportStatus, RunStatus, RunType, WikiSyncStatus
-from app.db.models import AppSetting, AuditLog, Evidence, Finding, Report, ResearchRun, ResearchStep
+from app.db.enums import (
+    ErrorCategory,
+    ReportStatus,
+    RunStatus,
+    RunType,
+    StepStatus,
+    WikiSyncStatus,
+)
+from app.db.models import (
+    AppSetting,
+    AuditLog,
+    Evidence,
+    Finding,
+    KnowledgeClaim,
+    KnowledgeConflict,
+    KnowledgeEntity,
+    Report,
+    ResearchRun,
+    ResearchStep,
+)
 from app.retrieval.guards import canonicalize_url
 from app.schemas.api import (
     EvidenceAdminDTO,
     FindingAdminDTO,
+    PublicChangeItem,
     PublicReportDetail,
     PublicReportSummary,
     PublicSourceItem,
@@ -26,7 +45,7 @@ from app.schemas.api import (
     RunSummaryDTO,
     StepDTO,
 )
-from app.schemas.config import EffectiveConfig
+from app.schemas.config import SECTION_MODELS, EffectiveConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +56,20 @@ class Actor:
 
 class PortalStore(Protocol):
     async def load_effective_config(self, env: EnvSettings) -> EffectiveConfig: ...
+    async def get_settings_bundle(
+        self, env: EnvSettings
+    ) -> tuple[EffectiveConfig, dict[str, int]]: ...
+    async def update_setting_section(
+        self,
+        section: str,
+        *,
+        value: dict[str, Any],
+        expected_version: int,
+        env: EnvSettings,
+        actor: Actor,
+    ) -> tuple[EffectiveConfig, dict[str, int]]: ...
+    async def is_registered_artifact(self, sha256: str) -> bool: ...
+    async def recover_interrupted_state(self) -> tuple[int, list[int]]: ...
     async def create_monthly_run(
         self, month: str, config_snapshot: dict[str, Any]
     ) -> tuple[RunDetailDTO, bool]: ...
@@ -65,10 +98,143 @@ class PostgresPortalStore:
         self._sf = session_factory
 
     async def load_effective_config(self, env: EnvSettings) -> EffectiveConfig:
+        eff, _ = await self.get_settings_bundle(env)
+        return eff
+
+    async def get_settings_bundle(
+        self, env: EnvSettings
+    ) -> tuple[EffectiveConfig, dict[str, int]]:
         async with self._sf() as session:
             rows = (await session.execute(select(AppSetting))).scalars().all()
             overrides = {r.key: r.value_json for r in rows}
-        return EffectiveConfig.from_env_and_overrides(env, overrides)
+            versions = {section: 0 for section in SECTION_MODELS}
+            for r in rows:
+                if r.key in versions:
+                    versions[r.key] = r.version
+        return EffectiveConfig.from_env_and_overrides(env, overrides), versions
+
+    async def update_setting_section(
+        self,
+        section: str,
+        *,
+        value: dict[str, Any],
+        expected_version: int,
+        env: EnvSettings,
+        actor: Actor,
+    ) -> tuple[EffectiveConfig, dict[str, int]]:
+        model_cls = SECTION_MODELS.get(section)
+        if model_cls is None:
+            raise NotFoundError(f"Unknown settings section: {section!r}")
+
+        validated = model_cls.model_validate(value)
+        clean_payload = validated.model_dump(mode="json")
+
+        async with self._sf() as session, session.begin():
+            row = (
+                await session.execute(
+                    select(AppSetting).where(AppSetting.key == section).with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                if expected_version != 0:
+                    raise ConflictError(
+                        f"Settings version conflict for {section!r}: "
+                        f"expected {expected_version}, current is 0."
+                    )
+                row = AppSetting(key=section, value_json=clean_payload, version=1)
+                session.add(row)
+                await session.flush()
+            else:
+                if row.version != expected_version:
+                    raise ConflictError(
+                        f"Settings version conflict for {section!r}: "
+                        f"expected {expected_version}, current is {row.version}."
+                    )
+                row.value_json = clean_payload
+                row.version += 1
+
+            session.add(
+                AuditLog(
+                    actor_type=actor.actor_type,
+                    actor_id=actor.actor_id,
+                    action="update_settings",
+                    target_type="app_settings",
+                    target_id=section,
+                    payload={"version": row.version},
+                )
+            )
+            await session.flush()
+
+        return await self.get_settings_bundle(env)
+
+    async def is_registered_artifact(self, sha256: str) -> bool:
+        normalized = sha256.strip().lower()
+        async with self._sf() as session:
+            found = (
+                await session.execute(
+                    select(Evidence.id)
+                    .where(
+                        or_(
+                            Evidence.snapshot_sha == normalized,
+                            Evidence.figure_sha == normalized,
+                        )
+                    )
+                    .limit(1)
+                )
+            ).first()
+            return found is not None
+
+    async def recover_interrupted_state(self) -> tuple[int, list[int]]:
+        """Mark zombie RUNNING runs/steps FAILED(INTERRUPTED) and return pending Wiki reports."""
+        now = utc_now()
+        recovered_runs = 0
+        async with self._sf() as session, session.begin():
+            running_runs = (
+                (
+                    await session.execute(
+                        select(ResearchRun).where(ResearchRun.status == RunStatus.RUNNING.value)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for run in running_runs:
+                run.status = RunStatus.FAILED.value
+                run.finished_at = now
+                recovered_runs += 1
+                running_steps = (
+                    (
+                        await session.execute(
+                            select(ResearchStep).where(
+                                ResearchStep.run_id == run.id,
+                                ResearchStep.status == StepStatus.RUNNING.value,
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for step in running_steps:
+                    step.status = StepStatus.FAILED.value
+                    step.error_category = ErrorCategory.INTERRUPTED.value
+                    step.error_summary = (
+                        "Process restarted while step was running; resume from /admin/runs."
+                    )
+                    step.finished_at = now
+
+            pending_wiki_ids = list(
+                (
+                    await session.execute(
+                        select(Report.id).where(
+                            Report.status == ReportStatus.PUBLISHED.value,
+                            Report.wiki_sync_status == WikiSyncStatus.PENDING.value,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return recovered_runs, pending_wiki_ids
 
     async def _build_run_detail(self, session: AsyncSession, run: ResearchRun) -> RunDetailDTO:
         steps = (
@@ -98,6 +264,11 @@ class PostgresPortalStore:
             total_output_tokens=run.total_output_tokens,
             estimated_cost_usd=str(run.estimated_cost_usd),
             report_id=rep.id if rep else None,
+            report_status=rep.status if rep else None,
+            wiki_sync_status=rep.wiki_sync_status if rep else None,
+            started_at=run.started_at,
+            finished_at=run.finished_at,
+            created_at=run.created_at,
             config_snapshot=dict(run.config_snapshot or {}),
             steps=[
                 StepDTO(
@@ -161,8 +332,12 @@ class PostgresPortalStore:
             if status:
                 stmt = stmt.where(ResearchRun.status == status)
             runs = (await session.execute(stmt)).scalars().all()
-            rep_rows = (await session.execute(select(Report.id, Report.run_id))).all()
-            rep_by_run = {r.run_id: r.id for r in rep_rows}
+            rep_rows = (
+                await session.execute(
+                    select(Report.id, Report.run_id, Report.status, Report.wiki_sync_status)
+                )
+            ).all()
+            rep_by_run = {r.run_id: r for r in rep_rows}
             return [
                 RunSummaryDTO(
                     id=r.id,
@@ -175,7 +350,14 @@ class PostgresPortalStore:
                     total_input_tokens=r.total_input_tokens,
                     total_output_tokens=r.total_output_tokens,
                     estimated_cost_usd=str(r.estimated_cost_usd),
-                    report_id=rep_by_run.get(r.id),
+                    report_id=rep_by_run[r.id].id if r.id in rep_by_run else None,
+                    report_status=rep_by_run[r.id].status if r.id in rep_by_run else None,
+                    wiki_sync_status=(
+                        rep_by_run[r.id].wiki_sync_status if r.id in rep_by_run else None
+                    ),
+                    started_at=r.started_at,
+                    finished_at=r.finished_at,
+                    created_at=r.created_at,
                 )
                 for r in runs
             ]
@@ -466,6 +648,37 @@ class PostgresPortalStore:
                         )
                     )
 
+            # Cross-month changes / conflict highlights introduced by this published run
+            changes: list[PublicChangeItem] = []
+            run_claim_ids = list(
+                (
+                    await session.execute(
+                        select(KnowledgeClaim.id).where(KnowledgeClaim.source_run_id == run.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if run_claim_ids:
+                cf_rows = (
+                    await session.execute(
+                        select(KnowledgeConflict, KnowledgeEntity)
+                        .join(KnowledgeEntity, KnowledgeConflict.entity_id == KnowledgeEntity.id)
+                        .where(KnowledgeConflict.claim_b_id.in_(run_claim_ids))
+                        .order_by(KnowledgeConflict.id.desc())
+                    )
+                ).all()
+                for cf, ent in cf_rows:
+                    changes.append(
+                        PublicChangeItem(
+                            entity_name=ent.canonical_name,
+                            entity_kind=ent.kind,
+                            conflict_type=cf.conflict_type,
+                            summary=cf.summary,
+                            resolved=cf.resolved,
+                        )
+                    )
+
             return PublicReportDetail(
                 slug=run.slug,
                 title=rep.title,
@@ -476,5 +689,6 @@ class PostgresPortalStore:
                 published_version=rep.published_version,
                 summary=rep.summary,
                 markdown=rep.published_markdown or "",
+                changes=changes,
                 sources=sources,
             )

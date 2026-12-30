@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+:root {
+  --bg-paper: #f8f7f4;
+  --bg-card: #ffffff;
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --ink-muted: #71717a;
+  --border-hairline: #e7e5e0;
+  --accent-jade: #0f766e;
+  --accent-jade-dark: #115e59;
+  --accent-jade-soft: #f0fdfa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg-paper);
+  color: var(--ink-primary);
+  font-family:
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tailored editorial Markdown styling for JiuMai five-perspective reports */
+.prose-jiumai {
+  color: #27272a;
+  font-size: 0.965rem;
+  line-height: 1.8;
+}
+
+.prose-jiumai h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: #18181b;
+  letter-spacing: -0.02em;
+  margin-top: 0;
+  margin-bottom: 1rem;
+  line-height: 1.3;
+}
+
+.prose-jiumai h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #115e59;
+  margin-top: 2.25rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid #e7e5e0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.prose-jiumai h3 {
+  font-size: 1.04rem;
+  font-weight: 650;
+  color: #18181b;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  line-height: 1.45;
+}
+
+.prose-jiumai p {
+  margin-top: 0.6rem;
+  margin-bottom: 0.8rem;
+}
+
+.prose-jiumai ul,
+.prose-jiumai ol {
+  margin-top: 0.4rem;
+  margin-bottom: 0.9rem;
+  padding-left: 1.35rem;
+}
+
+.prose-jiumai ul {
+  list-style-type: disc;
+}
+
+.prose-jiumai ol {
+  list-style-type: decimal;
+}
+
+.prose-jiumai li {
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+
+.prose-jiumai li strong {
+  color: #18181b;
+}
+
+.prose-jiumai blockquote {
+  margin: 1.15rem 0 1.4rem;
+  padding: 0.85rem 1.1rem;
+  background: #f0fdfa;
+  border-left: 3px solid #0f766e;
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: #134e4a;
+  font-size: 0.935rem;
+}
+
+.prose-jiumai blockquote p {
+  margin: 0;
+}
+
+.prose-jiumai a {
+  color: #0f766e;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+
+.prose-jiumai a:hover {
+  color: #115e59;
+}
+
+.prose-jiumai hr {
+  border: 0;
+  border-top: 1px solid #e7e5e0;
+  margin: 1.75rem 0;
+}
+
+.prose-jiumai table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.1rem 0;
+  font-size: 0.875rem;
+  display: block;
+  overflow-x: auto;
+}
+
+.prose-jiumai th,
+.prose-jiumai td {
+  border: 1px solid #e7e5e0;
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose-jiumai th {
+  background: #f5f5f4;
+  font-weight: 600;
+  color: #18181b;
+}
+
+.prose-jiumai code {
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.85em;
+  background: #f4f4f5;
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.25rem;
+}

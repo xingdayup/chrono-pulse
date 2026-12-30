@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.schemas.config import EffectiveConfig
+
 # --- Public DTOs (strict allowlist: ONLY PUBLISHED content, ZERO internal paths/steps) ---
 
 
@@ -28,6 +30,14 @@ class PublicSourceItem(BaseModel):
     date_unknown: bool
 
 
+class PublicChangeItem(BaseModel):
+    entity_name: str
+    entity_kind: str
+    conflict_type: str
+    summary: str
+    resolved: bool
+
+
 class PublicReportDetail(BaseModel):
     slug: str
     title: str
@@ -38,6 +48,7 @@ class PublicReportDetail(BaseModel):
     published_version: int
     summary: str | None
     markdown: str
+    changes: list[PublicChangeItem] = Field(default_factory=list)
     sources: list[PublicSourceItem]
 
 
@@ -97,6 +108,11 @@ class LoginResponse(BaseModel):
     expires_at: datetime
 
 
+class AuthMeResponse(BaseModel):
+    authenticated: bool
+    actor_id: str
+
+
 # --- Admin Runs DTOs ---
 
 
@@ -129,6 +145,11 @@ class RunSummaryDTO(BaseModel):
     total_output_tokens: int
     estimated_cost_usd: str
     report_id: int | None = None
+    report_status: str | None = None
+    wiki_sync_status: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    created_at: datetime | None = None
 
 
 class RunDetailDTO(RunSummaryDTO):
@@ -203,3 +224,34 @@ class PublishReportRequest(BaseModel):
 class RejectReportRequest(BaseModel):
     note: str = Field(default="")
     expected_version: int = Field(ge=1)
+
+
+# --- Admin Settings DTOs ---
+
+
+class SchedulerStatusDTO(BaseModel):
+    running: bool
+    enabled: bool
+    cron: str
+    timezone: str
+    next_run_time: datetime | None = None
+
+
+class ReadonlyEnvInfoDTO(BaseModel):
+    public_base_url: str
+    deepseek_base_url: str
+    feishu_app_id_configured: bool
+    feishu_reviewer_configured: bool
+
+
+class AdminSettingsResponseDTO(BaseModel):
+    config: EffectiveConfig
+    versions: dict[str, int]
+    secrets_status: dict[str, bool]
+    readonly_env: ReadonlyEnvInfoDTO
+    scheduler: SchedulerStatusDTO
+
+
+class UpdateSettingSectionRequest(BaseModel):
+    value: dict[str, Any]
+    expected_version: int = Field(ge=0)

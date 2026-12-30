@@ -1,4 +1,4 @@
-"""FastAPI dependency helpers for admin auth, store, and runner access."""
+"""FastAPI dependency helpers for admin auth, store, runner, wiki, and scheduler access."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from fastapi import Header, Request
 from app.core.errors import UnauthorizedError
 from app.core.security import verify_admin_token
 from app.engine.runner import Runner
+from app.scheduler import MonthlyScheduler
 from app.services.portal_store import Actor, PortalStore
 from app.wiki.service import WikiService
 
@@ -21,6 +22,10 @@ def get_runner(request: Request) -> Runner:
 
 def get_wiki_service(request: Request) -> WikiService | None:
     return getattr(request.app.state, "wiki_service", None)
+
+
+def get_scheduler(request: Request) -> MonthlyScheduler | None:
+    return getattr(request.app.state, "scheduler", None)
 
 
 def require_admin(

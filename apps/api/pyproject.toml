@@ -20,6 +20,8 @@ dependencies = [
     "htmldate>=1.9.0,<2.0.0",
     "pdfplumber>=0.11.4,<1.0.0",
     "pypdfium2>=4.30.0,<6.0.0",
+    "apscheduler>=3.10.4,<4.0.0",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]

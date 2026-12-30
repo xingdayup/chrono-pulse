@@ -265,5 +265,25 @@ async def test_postgres_cross_month_wiki_memory_and_overwrite_sync(tmp_path: Pat
             assert len(tl3[0]["claims"]) == 2  # still exactly 2 claims (no duplicates!)
             m2_claim = next(c for c in tl3[0]["claims"] if c["source_slug"] == "monthly-2026-11")
             assert "大模型补充说明" in m2_claim["claim_text"]
+
+            # 5. Public report detail exposes cross-month `changes` without leaking internal data
+            rep2_pub = (await client.get("/api/public/reports/monthly-2026-11")).json()
+            assert len(rep2_pub["changes"]) == 1
+            assert rep2_pub["changes"][0]["conflict_type"] == "POLICY_UPDATE"
+
+            # 6. Settings CRUD persists in real PostgreSQL app_settings with optimistic locking
+            cfg0 = (await client.get("/api/admin/settings", headers=headers)).json()
+            assert cfg0["versions"]["schedule"] == 0
+            cfg1 = await client.put(
+                "/api/admin/settings/schedule",
+                json={
+                    "value": {"enabled": True, "cron": "15 8 1 * *", "timezone": "Asia/Shanghai"},
+                    "expected_version": 0,
+                },
+                headers=headers,
+            )
+            assert cfg1.status_code == 200
+            assert cfg1.json()["versions"]["schedule"] == 1
+            assert cfg1.json()["config"]["schedule"]["cron"] == "15 8 1 * *"
     finally:
         await engine.dispose()

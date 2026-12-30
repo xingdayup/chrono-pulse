@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.errors import UnauthorizedError
 from app.core.security import issue_admin_token, verify_password
-from app.schemas.api import LoginRequest, LoginResponse
+from app.deps import require_admin
+from app.schemas.api import AuthMeResponse, LoginRequest, LoginResponse
+from app.services.portal_store import Actor
 
 router = APIRouter(prefix="/api/admin/auth", tags=["admin-auth"])
+AdminActor = Annotated[Actor, Depends(require_admin)]
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -26,3 +31,8 @@ async def admin_login(body: LoginRequest, request: Request) -> LoginResponse:
         ttl_hours=env.admin_session_ttl_hours,
     )
     return LoginResponse(token=token, expires_at=expires_at)
+
+
+@router.get("/me", response_model=AuthMeResponse)
+async def admin_me(actor: AdminActor) -> AuthMeResponse:
+    return AuthMeResponse(authenticated=True, actor_id=actor.actor_id)

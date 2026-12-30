@@ -518,14 +518,15 @@ class PostgresWikiRepository:
                         entities_by_id[entity.id] = entity
                         entities_by_slug[entity.slug] = entity
 
-                # Merge aliases & refresh summary if richer
+                # Merge aliases; preserve existing non-empty summary so trailing or low-weight
+                # claims in the same batch or later runs never overwrite the primary entity profile.
                 merged_aliases = list(
                     dict.fromkeys(
                         [*(entity.aliases or []), *(a.strip() for a in spec.aliases if a.strip())]
                     )
                 )
                 entity.aliases = [a for a in merged_aliases if a != entity.canonical_name]
-                if spec.entity_summary.strip() and len(spec.entity_summary) >= len(entity.summary):
+                if not (entity.summary or "").strip() and spec.entity_summary.strip():
                     entity.summary = spec.entity_summary.strip()
                 touched_entity_ids.add(entity.id)
 
