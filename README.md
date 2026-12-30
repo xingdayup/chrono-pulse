@@ -19,16 +19,31 @@
 </p>
 
 <p>
+  <a href="#界面实拍预览">界面预览</a> ·
   <a href="#为什么需要-chronopulse">核心价值</a> ·
   <a href="#五大核心亮点">五大亮点</a> ·
   <a href="#系统架构与主链路">系统架构</a> ·
   <a href="#门户与控制台全景">功能全景</a> ·
-  <a href="#快速部署与启动">Docker 一键部署</a> ·
-  <a href="#目录结构与技术栈">技术栈</a> ·
+  <a href="#快速部署与启动">Docker & HTTPS 部署</a> ·
   <a href="#测试与工程质量">质量保障</a>
 </p>
 
 </div>
+
+---
+
+## 界面实拍预览
+
+> 以下全部为本系统真实运行产出的公开门户界面（内置「健康 AI」赛道参考模板）：
+
+### 刊物首页与五情焦点脉动台（`/`）
+<img src="docs/assets/portal-home.png" alt="ChronoPulse 刊物首页与五情焦点脉动台" width="100%" />
+
+### 深度报告阅读页与跨月演进提醒（`/reports/[slug]`）
+<img src="docs/assets/report-reader.png" alt="ChronoPulse 报告详情页与跨月演进提醒" width="100%" />
+
+### 六维双时间轴纵向演进台账（`/timeline`）
+<img src="docs/assets/timeline-wiki.png" alt="ChronoPulse 六维双时间轴纵向演进台账" width="100%" />
 
 ---
 
@@ -72,7 +87,7 @@
 
 ### 5. 生产级安全护栏与商业友好依赖栈
 - **公私数据物理隔离**：所有公开页面（`/`、`/reports/[slug]`、`/timeline`）与 `/api/public/*` 强制只读 `PUBLISHED` 数据；管理端经由 Next.js BFF 中间件、`HttpOnly` 会话 Cookie 与白名单代理隔离；本地产物下载严格校验数据库登记的 SHA-256。
-- **SSRF 与无 AGPL 解析栈**：抓取器内置公网 IP 校验（`is_global`）、反爬与原始 PDF 识别；文档解析完全采用 **MIT / Apache-2.0 / BSD 商业友好栈**（`pdfplumber + pypdfium2 + trafilatura + htmldate`），零 AGPL 传染风险；支持 DeepSeek 文本推理与多模态看图，并针对国内直连/代理断流提供自动容错重试。
+- **SSRF 与无 AGPL 多模态解析栈**：抓取器内置公网 IP 校验（`is_global`）、反爬与原始 PDF 识别；文档解析完全采用 **MIT / Apache-2.0 / BSD 商业友好栈**（`pdfplumber + pypdfium2 + Pillow + trafilatura + htmldate`），零 AGPL 传染风险；自动对研报内嵌图表与纯图扫描页做高 DPI 裁剪并按视角预算调用 **`deepseek-flash` VLM 读图**，裁剪原图按 SHA-256 存证且严格仅对管理员审校页可见。
 
 ---
 
@@ -204,12 +219,31 @@ docker compose --profile full logs -f api feishu-gateway
 - **飞书长连接网关**：默认运行在 Docker 内部私有网络（不暴露宿主机端口），与后端通过 `INTERNAL_GATEWAY_TOKEN` 鉴权通信。
 
 <details>
-<summary><strong>展开查看：生产部署 HTTPS、数据卷与升级说明</strong></summary>
+<summary><strong>展开查看：公网 HTTPS 部署与飞书卡片全端直跳配置（Caddy / Cloudflare Tunnel）</strong></summary>
 
-- **公网 / 手机端飞书审校链接**：在反向代理（Nginx / Caddy / Cloudflare Tunnel）前配置 HTTPS 后，将 `.env` 中的 `PUBLIC_BASE_URL` 改为 `https://your-domain.com`（可选设置 `COOKIE_SECURE=true`），重启 `api` 与 `web` 即可在手机和电脑端飞书直接点击审校卡片跳转网页。
-- **持久化数据卷**：PostgreSQL 数据保存在 `jiumai_pgdata`，抓取的 PDF 源码与裁剪图表保存在 `jiumai_artifacts`，容器重建不丢数据。
-- **版本升级**：拉取最新代码后执行 `docker compose --profile full up -d --build`，`api` 容器入口脚本会自动幂等执行 `alembic upgrade head`。
-- **仅启动数据库（用于本地源码开发）**：直接运行 `docker compose up -d`（不加 `--profile full`），仅会启动 `postgres` 容器。
+飞书移动端与部分桌面端内置浏览器会拦截非加密的 `http://localhost` 链接；将门户部署到公网 HTTPS 后，卡片内的 **「✏️ 网页审校 / 微调」** 与 **「🌐 查看公开报告」** 按钮（`default_url` / `pc_url` / `ios_url` / `android_url` 与正文兜底链接）即可在手机与电脑飞书全端丝滑直跳：
+
+1. **更新 `.env` 公开域名与 Cookie 安全标志**：
+   ```env
+   PUBLIC_BASE_URL=https://intel.example.com
+   COOKIE_SECURE=true
+   ```
+2. **方案 A：使用仓库自带的 [deploy/Caddyfile](deploy/Caddyfile) 自动申请 Let's Encrypt HTTPS 证书**（推荐有公网服务器时使用，仅反代 `web:3000`，`api` 与 `feishu-gateway` 保持私有隔离）：
+   ```bash
+   DOMAIN=intel.example.com caddy run --config deploy/Caddyfile
+   ```
+3. **方案 B：零公网 IP / 内网穿透（Cloudflare Tunnel）**：
+   ```bash
+   cloudflared tunnel --url http://127.0.0.1:3000
+   ```
+   将分配的 `https://xxx.trycloudflare.com` 或绑定域名写入 `PUBLIC_BASE_URL` 并重启 `api` 与 `web`：
+   ```bash
+   docker compose --profile full up -d api web
+   ```
+4. **持久化数据卷与升级**：
+   - PostgreSQL 数据保存在 `jiumai_pgdata`，抓取的 PDF 原件与裁剪图表 PNG 保存在 `jiumai_artifacts`，容器重建不丢数据；
+   - 拉取新代码后运行 `docker compose --profile full up -d --build`，`api` 容器入口会自动幂等执行 `alembic upgrade head`；
+   - 仅启动数据库（用于本地源码开发）：运行 `docker compose up -d`（不加 `--profile full`）。
 
 </details>
 
@@ -314,7 +348,8 @@ chrono-pulse/
 │   │       ├── components/         # 刊物封面艺术、焦点脉动台、目录、工作台组件
 │   │       └── middleware.ts       # /review/*、/admin/*、/api/admin/* 鉴权守卫
 │   └── feishu-gateway/             # 极薄 Node 24 TypeScript 飞书 WSClient 网关（含 Dockerfile）
-├── docs/                           # PRD、架构里程碑计划与系统编码骨架
+├── docs/                           # PRD、架构里程碑计划、编码骨架与产品实拍截图 (assets/)
+├── deploy/                         # 生产 HTTPS 反向代理模板（Caddyfile）
 ├── scripts/                        # PostgreSQL 初始化脚本
 └── docker-compose.yml              # PostgreSQL 默认开发编排 + --profile full 全栈编排
 ```
@@ -335,7 +370,7 @@ chrono-pulse/
 项目在每个里程碑均维持严格的代码规范与自动化验证（含真实 PostgreSQL 事务闭环测试与全栈 Docker 镜像构建验证）：
 
 ```powershell
-# 1. 后端代码规范检查 + 单元/PostgreSQL 集成测试（47 项测试）
+# 1. 后端代码规范检查 + 单元/PostgreSQL 集成测试（50 项测试）
 cd apps/api
 ruff check app tests
 pytest -q

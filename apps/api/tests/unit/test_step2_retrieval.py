@@ -365,3 +365,132 @@ async def test_cninfo_client_prioritizes_relation_and_filters_housekeeping_filin
     assert hits[0].publisher_hint == "巨潮资讯（华润三九）"
     assert hits[0].url == "https://static.cninfo.com.cn/finalpage/2026-11-26/1225691371.PDF"
     assert "数智化战略合作" in hits[1].title
+
+
+def _build_pdf_with_embedded_chart_image() -> bytes:
+    """Create a valid 1-page PDF containing an embedded chart-sized raster image via Pillow."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (600, 420), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([40, 260, 140, 380], fill=(0, 107, 70))
+    draw.rectangle([180, 180, 280, 380], fill=(243, 112, 33))
+    draw.rectangle([320, 100, 420, 380], fill=(0, 107, 70))
+    buf = io.BytesIO()
+    img.save(buf, format="PDF", resolution=72.0)
+    return buf.getvalue()
+
+
+def test_parse_pdf_extracts_chart_crop_png_to_artifact_store(tmp_path) -> None:
+    pdf_bytes = _build_pdf_with_embedded_chart_image()
+    store = ArtifactStore(tmp_path / "artifacts")
+    fetched = FetchedDoc(
+        url="https://pdf.dfcfw.com/report/20261118_chart_deck.pdf",
+        final_url="https://pdf.dfcfw.com/report/20261118_chart_deck.pdf",
+        content_type="application/pdf",
+        is_pdf=True,
+        raw_bytes=pdf_bytes,
+    )
+    parsed = parse_pdf(
+        fetched,
+        fallback_title="2026健康AI图表研报",
+        artifact_store=store,
+        max_figures=2,
+    )
+    assert len(parsed.figures) == 1
+    fig = parsed.figures[0]
+    assert fig.page_num == 1
+    assert fig.png_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    assert fig.width_px >= 120
+    assert fig.height_px >= 80
+    assert store.path_of(fig.sha256, ext="png").is_file()
+
+
+@pytest.mark.asyncio
+async def test_perspective_step_runs_vlm_figure_reading_within_budget(tmp_path) -> None:
+    from app.engine.steps.perspective import run_perspective_step
+    from app.engine.store import RunRecord
+    from app.schemas.config import EffectiveConfig
+    from app.schemas.llm_io import FigureInsightOutput
+    from tests.fakes import FakeLLMClient, FakeSearcher
+
+    pdf_bytes = _build_pdf_with_embedded_chart_image()
+    store = ArtifactStore(tmp_path / "artifacts")
+
+    async def _pdf_fetcher(url: str) -> FetchedDoc:
+        return FetchedDoc(
+            url=url,
+            final_url=url,
+            content_type="application/pdf",
+            is_pdf=True,
+            raw_bytes=pdf_bytes,
+            snapshot=store.put(pdf_bytes, "pdf"),
+        )
+
+    class _SpyVisionLLM(FakeLLMClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.vision_models_used: list[str] = []
+            self.saw_image_url = False
+
+        async def complete_json(self, model, messages, schema):
+            if schema is FigureInsightOutput:
+                self.vision_models_used.append(model)
+                content = messages[-1]["content"]
+                if isinstance(content, list) and any(
+                    part.get("type") == "image_url"
+                    and str(part.get("image_url", {}).get("url", "")).startswith(
+                        "data:image/png;base64,"
+                    )
+                    for part in content
+                ):
+                    self.saw_image_url = True
+            return await super().complete_json(model, messages, schema)
+
+    cfg = EffectiveConfig().model_dump(mode="json")
+    cfg["llm"]["vision_model"] = "deepseek-flash"
+    cfg["llm"]["vision_budget_per_perspective"] = 1
+    cfg["retrieval"]["max_reflection_rounds"] = 0
+
+    run = RunRecord(
+        id=99,
+        run_type="MONTHLY",
+        slug="monthly-2026-11",
+        topic="2026-11 健康AI月报",
+        question="分析行情变化",
+        window_start=date(2026, 11, 1),
+        window_end=date(2026, 11, 30),
+        status="RUNNING",
+        config_snapshot=cfg,
+    )
+    plan_output = {
+        "perspectives": [
+            {
+                "perspective": StepName.MARKET.value,
+                "focus_questions": ["市场规模预测"],
+                "search_queries": ["MARKET 健康AI 市场规模 研报"],
+            }
+        ]
+    }
+    llm = _SpyVisionLLM()
+    res = await run_perspective_step(
+        run,
+        StepName.MARKET,
+        plan_output=plan_output,
+        searcher=FakeSearcher(),
+        llm=llm,
+        artifact_store=store,
+        fetcher=_pdf_fetcher,
+    )
+
+    # Budget cap of 1 enforced even when multiple search hits return PDFs
+    assert llm.vision_models_used == ["deepseek-flash"]
+    assert llm.saw_image_url is True
+    assert res.output_json["vision_figures_analyzed"] == 1
+    assert res.output_json["vision_figures_kept"] == 1
+    assert len(res.evidences) >= 1
+    assert res.evidences[0].source_type == EvidenceSourceType.PDF_FIGURE.value
+    assert res.evidences[0].figure_sha is not None
+    assert store.path_of(res.evidences[0].figure_sha, ext="png").is_file()

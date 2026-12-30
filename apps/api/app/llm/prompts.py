@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from datetime import date
+from typing import Any
 
 from app.db.enums import StepName
 
@@ -253,4 +255,45 @@ def build_synthesis_messages(
     return [
         {"role": "system", "content": sys_msg},
         {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+    ]
+
+
+def build_figure_vision_messages(
+    *,
+    image_bytes: bytes,
+    doc_title: str,
+    page_num: int,
+    perspective: str,
+    caption_hint: str = "",
+    mime_type: str = "image/png",
+) -> list[dict[str, Any]]:
+    """Build OpenAI-compatible multimodal VLM prompt for deepseek-flash chart/figure reading."""
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    role_desc = PERSPECTIVE_ROLES.get(perspective, perspective)
+    sys_msg = (
+        "你是健康AI行业研报的【多模态图表与扫描页解析专家】。\n"
+        "请判断传入图片是否为包含实质行业事实、数据、趋势、架构或政策信息的图表/表格/关键插图：\n"
+        "1. 若仅为公司 Logo、纯装饰插画、二维码、水印或空白模糊图，请设 "
+        "`is_meaningful_chart = false`，其余字段留空。\n"
+        "2. 若为有信息量的图表、数据图、时间轴或扫描正文页，设 `is_meaningful_chart = true`，"
+        "严格忠于图中可见文字与数值，输出简明客观的中文摘要（150字以内）及最多 4 条关键数值指标，"
+        "严禁猜测图中不存在的数字或结论。\n"
+        '仅输出严格JSON：{"is_meaningful_chart": bool, "title": str, '
+        '"summary": str, "key_metrics": [str]}。'
+    )
+    hint_line = f"\n同页文字线索：{caption_hint[:180]}" if caption_hint.strip() else ""
+    text_prompt = (
+        f"当前分析视角：{role_desc}\n"
+        f"来源文档：《{doc_title}》第 {page_num} 页{hint_line}\n"
+        "请解析下图中的核心数据与事实："
+    )
+    return [
+        {"role": "system", "content": sys_msg},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": text_prompt},
+                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+            ],
+        },
     ]

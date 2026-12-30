@@ -14,6 +14,18 @@ class ParsedExcerpt:
     text: str
     source_type: EvidenceSourceType
     source_location: str
+    figure_sha: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PdfFigureCandidate:
+    page_num: int
+    figure_index: int
+    png_bytes: bytes
+    sha256: str
+    width_px: int
+    height_px: int
+    caption_hint: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +39,7 @@ class ParsedDoc:
     markdown: str
     excerpts: tuple[ParsedExcerpt, ...]
     snapshot_sha: str | None = None
+    figures: tuple[PdfFigureCandidate, ...] = ()
 
 
 def split_into_excerpts(

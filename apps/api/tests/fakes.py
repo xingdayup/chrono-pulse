@@ -51,6 +51,7 @@ from app.schemas.config import SECTION_MODELS, EffectiveConfig
 from app.schemas.llm_io import (
     CitationRef,
     DraftFinding,
+    FigureInsightOutput,
     GapReflectionOutput,
     GateVerdict,
     PerspectiveDraftOutput,
@@ -830,7 +831,7 @@ class FakeLLMClient:
     async def complete_json(
         self,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: type[T],
     ) -> tuple[T, Usage]:
         self.calls.append(schema.__name__)
@@ -841,6 +842,15 @@ class FakeLLMClient:
             latency_ms=15,
             estimated_cost_usd=estimate_cost_usd(model, 300, 150),
         )
+
+        if schema is FigureInsightOutput:
+            out = FigureInsightOutput(
+                is_meaningful_chart=True,
+                title="2026年健康AI市场规模预测",
+                summary="图表显示2026年中国健康AI临床辅助诊疗市场规模同比增长38%至215亿元。",
+                key_metrics=["2026市场规模215亿元", "同比增长38%"],
+            )
+            return out, usage  # type: ignore[return-value]
 
         if schema is PlanOutput:
             out = PlanOutput(

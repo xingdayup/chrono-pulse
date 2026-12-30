@@ -6,7 +6,7 @@ import asyncio
 import logging
 import re
 import time
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -26,7 +26,7 @@ class LLMClient(Protocol):
     async def complete_json(
         self,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: type[T],
     ) -> tuple[T, Usage]: ...
 
@@ -55,7 +55,7 @@ class DeepSeekClient:
     async def complete_json(
         self,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         schema: type[T],
     ) -> tuple[T, Usage]:
         if not self._api_key:

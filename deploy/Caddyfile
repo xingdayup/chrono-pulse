@@ -1,0 +1,25 @@
+# Production HTTPS reverse proxy template for ChronoPulse (auto Let's Encrypt TLS).
+# Replace {$DOMAIN} with your real domain (e.g. intel.example.com) and run Caddy
+# alongside `docker compose --profile full up -d`, while setting in .env:
+#   PUBLIC_BASE_URL=https://intel.example.com
+#   COOKIE_SECURE=true
+#
+# Usage (host Caddy or sidecar container on the same Docker network):
+#   DOMAIN=intel.example.com caddy run --config deploy/Caddyfile
+
+{$DOMAIN:intel.example.com} {
+    encode zstd gzip
+
+    # Forward public portal + Next.js Admin BFF (FastAPI stays private behind web BFF)
+    reverse_proxy 127.0.0.1:3000 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
