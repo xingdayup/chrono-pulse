@@ -41,6 +41,50 @@ class PublicReportDetail(BaseModel):
     sources: list[PublicSourceItem]
 
 
+class TimelineClaimDTO(BaseModel):
+    id: int
+    perspective: str
+    claim_text: str
+    metric_json: dict[str, Any] | None
+    valid_from: date
+    valid_to: date | None
+    status: str
+    superseded_by_id: int | None
+    source_slug: str
+    source_report_title: str
+    evidence_url: str | None
+
+
+class TimelineConflictDTO(BaseModel):
+    id: int
+    claim_a_id: int
+    claim_b_id: int
+    conflict_type: str
+    summary: str
+    resolved: bool
+
+
+class TimelineEntityDTO(BaseModel):
+    id: int
+    kind: str
+    canonical_name: str
+    slug: str
+    aliases: list[str]
+    summary: str
+    claims: list[TimelineClaimDTO]
+    conflicts: list[TimelineConflictDTO]
+
+
+class WikiSyncResultDTO(BaseModel):
+    report_id: int
+    run_id: int
+    published_version: int
+    entities_touched: int
+    claims_inserted: int
+    claims_superseded: int
+    conflicts_recorded: int
+
+
 # --- Admin Auth DTOs ---
 
 
@@ -141,6 +185,8 @@ class ReportAdminDetailDTO(BaseModel):
     published_version: int
     published_at: datetime | None
     review_note: str | None
+    wiki_sync_status: str
+    wiki_sync_error: str | None = None
     findings: list[FindingAdminDTO]
     evidences: list[EvidenceAdminDTO]
 

@@ -19,6 +19,7 @@ from app.llm.deepseek import LLMClient
 from app.retrieval.cninfo import DisclosureClient
 from app.retrieval.search_tavily import Searcher
 from app.storage.artifact_store import ArtifactStore
+from app.wiki.service import WikiService
 
 T = TypeVar("T")
 
@@ -40,6 +41,7 @@ class Runner:
         searcher: Searcher,
         llm: LLMClient,
         disclosure_client: DisclosureClient | None = None,
+        wiki_service: WikiService | None = None,
         artifact_store: ArtifactStore | None = None,
         fetcher: FetcherFn | None = None,
         max_transient_retries: int = 2,
@@ -50,6 +52,7 @@ class Runner:
         self._searcher = searcher
         self._llm = llm
         self._disclosure_client = disclosure_client
+        self._wiki_service = wiki_service
         self._artifact_store = artifact_store
         self._fetcher = fetcher
         self._max_transient_retries = max_transient_retries
@@ -147,6 +150,16 @@ class Runner:
             steps = await self._repo.ensure_steps(run_id)
             run_meta = self._run_meta(run)
 
+            # Load longitudinal Wiki memory once per run (gracefully empty on first month)
+            wiki_memory: dict | None = None
+            if self._wiki_service is not None:
+                try:
+                    ctx = await self._wiki_service.load_memory_context()
+                    if not ctx.is_empty():
+                        wiki_memory = ctx.to_prompt_dict()
+                except Exception:
+                    wiki_memory = None
+
             # 1. PLAN
             plan_hash = compute_input_hash(
                 StepName.PLAN,
@@ -157,7 +170,7 @@ class Runner:
             if not self._should_skip(steps[StepName.PLAN.value], plan_hash):
 
                 async def _do_plan():
-                    res = await run_plan_step(run, llm=self._llm)
+                    res = await run_plan_step(run, llm=self._llm, wiki_memory=wiki_memory)
                     return res.output_json, res.tokens_json, None, None
 
                 ok = await self._execute_step_guarded(run_id, StepName.PLAN, plan_hash, _do_plan)
@@ -248,7 +261,11 @@ class Runner:
                 async def _do_syn():
                     evidences, findings = await self._repo.get_evidences_and_findings(run_id)
                     res = await run_synthesis_step(
-                        run, evidences=evidences, findings=findings, llm=self._llm
+                        run,
+                        evidences=evidences,
+                        findings=findings,
+                        llm=self._llm,
+                        wiki_memory=wiki_memory,
                     )
                     draft_result["title"] = res.title
                     draft_result["summary"] = res.summary

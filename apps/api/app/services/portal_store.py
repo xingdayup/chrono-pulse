@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import month_window, utc_now
 from app.core.config import EnvSettings
 from app.core.errors import ConflictError, NotFoundError
-from app.db.enums import ReportStatus, RunStatus, RunType
+from app.db.enums import ReportStatus, RunStatus, RunType, WikiSyncStatus
 from app.db.models import AppSetting, AuditLog, Evidence, Finding, Report, ResearchRun, ResearchStep
 from app.retrieval.guards import canonicalize_url
 from app.schemas.api import (
@@ -223,6 +223,8 @@ class PostgresPortalStore:
             published_version=report.published_version,
             published_at=report.published_at,
             review_note=report.review_note,
+            wiki_sync_status=report.wiki_sync_status,
+            wiki_sync_error=report.wiki_sync_error,
             findings=[
                 FindingAdminDTO(
                     id=f.id,
@@ -323,6 +325,8 @@ class PostgresPortalStore:
             report.published_markdown = report.draft_markdown
             report.published_version += 1
             report.published_at = now
+            report.wiki_sync_status = WikiSyncStatus.PENDING.value
+            report.wiki_sync_error = None
 
             run = await session.get(ResearchRun, report.run_id)
             if run is not None:

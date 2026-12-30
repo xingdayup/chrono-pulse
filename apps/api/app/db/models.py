@@ -27,7 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.clock import utc_now
 from app.db.base import Base
-from app.db.enums import ReportStatus, RunStatus, StepStatus, WikiSyncStatus
+from app.db.enums import ClaimStatus, ReportStatus, RunStatus, StepStatus, WikiSyncStatus
 
 
 class ResearchRun(Base):
@@ -219,3 +219,92 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
+
+
+class KnowledgeEntity(Base):
+    __tablename__ = "knowledge_entities"
+    __table_args__ = (Index("ix_knowledge_entities_kind", "kind"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    canonical_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    slug: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    aliases: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    claims: Mapped[list[KnowledgeClaim]] = relationship(
+        back_populates="entity", cascade="all, delete-orphan"
+    )
+    conflicts: Mapped[list[KnowledgeConflict]] = relationship(
+        back_populates="entity", cascade="all, delete-orphan"
+    )
+
+
+class KnowledgeClaim(Base):
+    __tablename__ = "knowledge_claims"
+    __table_args__ = (
+        Index("ix_knowledge_claims_entity_status", "entity_id", "status"),
+        Index("ix_knowledge_claims_source_run", "source_run_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("knowledge_entities.id", ondelete="CASCADE"), nullable=False
+    )
+    perspective: Mapped[str] = mapped_column(String(32), nullable=False)
+    claim_text: Mapped[str] = mapped_column(Text, nullable=False)
+    metric_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ClaimStatus.ACTIVE.value
+    )
+    previous_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("research_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    source_published_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    evidence_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("evidences.id", ondelete="SET NULL"), nullable=True
+    )
+    superseded_by_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("knowledge_claims.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    entity: Mapped[KnowledgeEntity] = relationship(back_populates="claims")
+
+
+class KnowledgeConflict(Base):
+    __tablename__ = "knowledge_conflicts"
+    __table_args__ = (Index("ix_knowledge_conflicts_entity_resolved", "entity_id", "resolved"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("knowledge_entities.id", ondelete="CASCADE"), nullable=False
+    )
+    claim_a_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("knowledge_claims.id", ondelete="CASCADE"), nullable=False
+    )
+    claim_b_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("knowledge_claims.id", ondelete="CASCADE"), nullable=False
+    )
+    conflict_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+    entity: Mapped[KnowledgeEntity] = relationship(back_populates="conflicts")

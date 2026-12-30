@@ -546,6 +546,8 @@ class InMemoryPortalStore:
             published_version=rep.published_version,
             published_at=rep.published_at,
             review_note=rep.review_note,
+            wiki_sync_status=rep.wiki_sync_status,
+            wiki_sync_error=None,
             findings=[
                 FindingAdminDTO(
                     id=f.id,
@@ -702,7 +704,7 @@ def build_fake_html_fetcher(
             "<body><article>"
             f"<h1>健康AI行业重要动态：{url}</h1>"
             f"{date_line}"
-            f"<p>在2026年11月研究窗口内，针对 {url} 的权威公开披露显示，"
+            f"<p>在研究窗口内（{pub_str or '近期'}），针对 {url} 的权威公开披露显示，"
             "健康AI在医疗合规落地、临床效率提升与商业化闭环方面取得实质性进展。</p>"
             "<p>公开资料表明，相关政策与企业实践持续推动诊疗智能化升级，"
             "对华润三九公开健康管理生态具有参考价值。</p>"

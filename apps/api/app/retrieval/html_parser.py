@@ -31,19 +31,31 @@ def _decode_html(raw: bytes) -> str:
 
 
 def _extract_date(html: str, url: str) -> date | None:
+    # 1. Fast high-precision pass (URL / <meta> / JSON-LD) without year-only Jan-1 guessing
+    try:
+        fast = htmldate.find_date(html, url=url, original_date=True, extensive_search=False)
+        if fast:
+            parsed = date.fromisoformat(fast[:10])
+            if not (parsed.month == 1 and parsed.day == 1):
+                return parsed
+    except Exception:
+        pass
+
+    # 2. Explicit Chinese/ISO full date in header/body (e.g. "2026年10月15日")
+    match = _CN_DATE_RE.search(html[:12_000])
+    if match:
+        try:
+            return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        except ValueError:
+            pass
+
+    # 3. Extensive fallback
     try:
         found = htmldate.find_date(html, url=url, original_date=True, extensive_search=True)
         if found:
             return date.fromisoformat(found[:10])
     except Exception:
         pass
-
-    match = _CN_DATE_RE.search(html[:12_000])
-    if match:
-        try:
-            return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        except ValueError:
-            return None
     return None
 
 

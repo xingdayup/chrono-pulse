@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
-from app.db.enums import ImpactLevel
+from app.db.enums import EntityKind, ImpactLevel
 
 
 def _trim_list(limit: int):
@@ -76,3 +77,44 @@ class SynthesisOutput(BaseModel):
     title: str = Field(min_length=4)
     summary: str = Field(min_length=10)
     body_markdown: str = Field(min_length=20)
+
+
+def _normalize_enum_str(v: Any) -> Any:
+    if isinstance(v, str):
+        return v.strip().upper()
+    return v
+
+
+class ExtractedWikiClaim(BaseModel):
+    existing_entity_id: int | None = None
+    entity_kind: Annotated[EntityKind, BeforeValidator(_normalize_enum_str)]
+    canonical_name: str = Field(min_length=2, max_length=200)
+    aliases: list[str] = Field(default_factory=list)
+    entity_summary: str = Field(default="")
+    perspective: Annotated[str, BeforeValidator(_normalize_enum_str)]
+    claim_text: str = Field(min_length=6)
+    metric_json: dict[str, Any] | None = None
+    valid_from: date | None = None
+    status: Annotated[
+        Literal["DRAFT_OPINION", "ACTIVE"],
+        BeforeValidator(_normalize_enum_str),
+    ] = "ACTIVE"
+    ref_numbers: list[int] = Field(default_factory=list)
+
+
+class WikiCompileOutput(BaseModel):
+    claims: list[ExtractedWikiClaim] = Field(default_factory=list)
+
+
+class ClaimLintRelation(BaseModel):
+    new_claim_index: int = Field(ge=0)
+    existing_claim_id: int = Field(ge=1)
+    relation: Annotated[
+        Literal["POLICY_UPDATE", "METRIC_CHANGE", "CONTRADICTION", "DUPLICATE", "UNRELATED"],
+        BeforeValidator(_normalize_enum_str),
+    ]
+    summary: str = Field(min_length=2)
+
+
+class EntityLintOutput(BaseModel):
+    relations: list[ClaimLintRelation] = Field(default_factory=list)

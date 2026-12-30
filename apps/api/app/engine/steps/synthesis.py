@@ -29,6 +29,7 @@ async def run_synthesis_step(
     evidences: list[StoredEvidence],
     findings: list[StoredFinding],
     llm: LLMClient,
+    wiki_memory: dict | None = None,
 ) -> SynthesisStepOutput:
     model = (run.config_snapshot.get("llm") or {}).get("text_model", "deepseek-v4-pro")
     ev_by_id = {e.id: e for e in evidences}
@@ -89,6 +90,7 @@ async def run_synthesis_step(
         findings_by_perspective=findings_by_perspective,
         no_major_changes_perspectives=no_major_changes,
         numbered_refs=numbered_refs,
+        wiki_memory=wiki_memory,
     )
     out, usage = await llm.complete_json(model, msgs, SynthesisOutput)
 

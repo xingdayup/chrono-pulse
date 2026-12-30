@@ -72,6 +72,9 @@ def test_minimal_core_models_compile_for_postgresql() -> None:
         "reports",
         "app_settings",
         "audit_logs",
+        "knowledge_entities",
+        "knowledge_claims",
+        "knowledge_conflicts",
     }
     assert set(Base.metadata.tables.keys()) == expected_tables
 
@@ -87,7 +90,7 @@ def test_alembic_initial_revision_chain() -> None:
     cfg.set_main_option("script_location", str(api_root / "alembic"))
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0001_minimal_core"]
+    assert heads == ["0002_longitudinal_wiki"]
 
 
 def test_health_endpoint(tmp_path: Path) -> None:

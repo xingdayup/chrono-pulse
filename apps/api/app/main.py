@@ -27,6 +27,8 @@ from app.retrieval.search_tavily import TavilySearcher
 from app.routers import admin_auth, admin_reports, admin_runs, public
 from app.services.portal_store import PortalStore, PostgresPortalStore
 from app.storage.artifact_store import ArtifactStore
+from app.wiki.service import WikiService
+from app.wiki.store import PostgresWikiRepository
 
 
 def create_app(
@@ -34,6 +36,7 @@ def create_app(
     *,
     portal_store: PortalStore | None = None,
     runner: Runner | None = None,
+    wiki_service: WikiService | None = None,
 ) -> FastAPI:
     env = settings or get_env_settings()
 
@@ -49,20 +52,28 @@ def create_app(
             engine, session_factory = create_engine_and_sessionmaker(env)
             app.state.engine = engine
             app.state.session_factory = session_factory
+            deepseek = DeepSeekClient(
+                env.deepseek_api_key.get_secret_value(),
+                base_url=env.deepseek_base_url,
+            )
+            effective_wiki = wiki_service or WikiService(
+                repo=PostgresWikiRepository(session_factory),
+                llm=deepseek,
+            )
+            app.state.wiki_service = effective_wiki
             app.state.portal_store = portal_store or PostgresPortalStore(session_factory)
             app.state.runner = runner or Runner(
                 repo=PostgresRunRepository(session_factory),
                 searcher=TavilySearcher(env.tavily_api_key.get_secret_value()),
-                llm=DeepSeekClient(
-                    env.deepseek_api_key.get_secret_value(),
-                    base_url=env.deepseek_base_url,
-                ),
+                llm=deepseek,
                 disclosure_client=CninfoClient(),
+                wiki_service=effective_wiki,
                 artifact_store=app.state.artifact_store,
             )
         else:
             app.state.portal_store = portal_store
             app.state.runner = runner
+            app.state.wiki_service = wiki_service
 
         try:
             yield

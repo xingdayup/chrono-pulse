@@ -26,19 +26,29 @@ def build_plan_messages(
     window_start: date,
     window_end: date,
     competitors: list[str],
+    wiki_memory: dict | None = None,
 ) -> list[dict[str, str]]:
     sys_msg = (
         "你是面向华润三九的健康AI五情情报主管。请为政情(POLITICS)、行情(MARKET)、"
         "竞情(COMPETITOR)、客情(CUSTOMER)、我情(COMPANY)五个视角分别规划 2~3 个聚焦问题与 "
         "2~3 条精准中文检索词（每个视角 search_queries 最多 3 条）。"
+        "如果提供了历史纵向知识库记忆（wiki_memory），请优先针对处于征求意见稿态（DRAFT_OPINION）的政策、"
+        "重点竞品基线变化以及待解冲突（unresolved_conflicts）设计增量追踪问题与检索词。"
         '仅输出严格JSON：{"topic_summary": str, "perspectives": ['
         '{"perspective": "POLITICS|MARKET|COMPETITOR|CUSTOMER|COMPANY", '
         '"focus_questions": [str], "search_queries": [str]}]}。'
     )
+    mem_block = ""
+    if wiki_memory and (
+        wiki_memory.get("active_entities") or wiki_memory.get("unresolved_conflicts")
+    ):
+        mem_block = "\n历史纵向知识库记忆（优先追查增量变化与冲突进展）：\n" + json.dumps(
+            wiki_memory, ensure_ascii=False
+        )
     user_msg = (
         f"主题：{topic}\n问题：{question}\n研究时间窗：{window_start} 至 {window_end}\n"
         f"重点关注竞品：{', '.join(competitors)}\n"
-        "注意：COMPANY（我情）仅规划针对华润三九公开披露信息的检索词。"
+        "注意：COMPANY（我情）仅规划针对华润三九公开披露信息的检索词。" + mem_block
     )
     return [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
 
@@ -159,6 +169,7 @@ def build_synthesis_messages(
     findings_by_perspective: dict[str, list[dict]],
     no_major_changes_perspectives: list[str],
     numbered_refs: list[dict],
+    wiki_memory: dict | None = None,
 ) -> list[dict[str, str]]:
     sys_msg = (
         "你是华润三九健康AI情报主编。请基于已通过证据门禁的五情结论，严格按以下固定模板"
@@ -189,6 +200,10 @@ def build_synthesis_messages(
         "no_major_changes_perspectives": no_major_changes_perspectives,
         "references": numbered_refs,
     }
+    if wiki_memory and (
+        wiki_memory.get("active_entities") or wiki_memory.get("unresolved_conflicts")
+    ):
+        user_payload["prior_wiki_memory"] = wiki_memory
     return [
         {"role": "system", "content": sys_msg},
         {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},

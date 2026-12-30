@@ -2,22 +2,42 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
-from app.deps import get_portal_store, require_admin
+from app.core.errors import ConfigError
+from app.deps import get_portal_store, get_wiki_service, require_admin
 from app.schemas.api import (
     PublishReportRequest,
     RejectReportRequest,
     ReportAdminDetailDTO,
     UpdateDraftRequest,
+    WikiSyncResultDTO,
 )
 from app.services.portal_store import Actor, PortalStore
+from app.wiki.service import WikiService
 
 router = APIRouter(prefix="/api/admin/reports", tags=["admin-reports"])
 AdminActor = Annotated[Actor, Depends(require_admin)]
 StoreDep = Annotated[PortalStore, Depends(get_portal_store)]
+WikiDep = Annotated[WikiService | None, Depends(get_wiki_service)]
+
+
+async def _safe_wiki_sync(wiki: WikiService, report_id: int) -> None:
+    try:
+        await wiki.sync_report(report_id)
+    except Exception:
+        # Failure is already persisted on reports.wiki_sync_status/error; never fail publish
+        pass
+
+
+def _schedule_wiki_sync(request: Request, wiki: WikiService, report_id: int) -> None:
+    tasks: set[asyncio.Task] = request.app.state.bg_tasks
+    task = asyncio.create_task(_safe_wiki_sync(wiki, report_id))
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
 
 
 @router.get("/{report_id}", response_model=ReportAdminDetailDTO)
@@ -48,13 +68,43 @@ async def update_draft(
 async def publish_report(
     report_id: int,
     body: PublishReportRequest,
+    request: Request,
     actor: AdminActor,
     store: StoreDep,
+    wiki: WikiDep,
+    wait_wiki: bool = False,
 ) -> ReportAdminDetailDTO:
-    return await store.publish_report(
+    result = await store.publish_report(
         report_id,
         expected_version=body.expected_version,
         actor=actor,
+    )
+    if wiki is not None:
+        if wait_wiki:
+            await _safe_wiki_sync(wiki, report_id)
+            result = await store.get_admin_report(report_id)
+        else:
+            _schedule_wiki_sync(request, wiki, report_id)
+    return result
+
+
+@router.post("/{report_id}/wiki-sync", response_model=WikiSyncResultDTO)
+async def sync_report_wiki(
+    report_id: int,
+    _actor: AdminActor,
+    wiki: WikiDep,
+) -> WikiSyncResultDTO:
+    if wiki is None:
+        raise ConfigError("Wiki service is not initialized.")
+    res = await wiki.sync_report(report_id)
+    return WikiSyncResultDTO(
+        report_id=res.report_id,
+        run_id=res.run_id,
+        published_version=res.published_version,
+        entities_touched=res.entities_touched,
+        claims_inserted=res.claims_inserted,
+        claims_superseded=res.claims_superseded,
+        conflicts_recorded=res.conflicts_recorded,
     )
 
 

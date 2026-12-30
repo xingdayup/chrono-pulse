@@ -8,6 +8,7 @@ from app.core.errors import UnauthorizedError
 from app.core.security import verify_admin_token
 from app.engine.runner import Runner
 from app.services.portal_store import Actor, PortalStore
+from app.wiki.service import WikiService
 
 
 def get_portal_store(request: Request) -> PortalStore:
@@ -16,6 +17,10 @@ def get_portal_store(request: Request) -> PortalStore:
 
 def get_runner(request: Request) -> Runner:
     return request.app.state.runner
+
+
+def get_wiki_service(request: Request) -> WikiService | None:
+    return getattr(request.app.state, "wiki_service", None)
 
 
 def require_admin(

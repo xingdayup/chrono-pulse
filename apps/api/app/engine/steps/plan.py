@@ -19,7 +19,12 @@ class StepExecutionOutput:
     tokens_json: dict
 
 
-async def run_plan_step(run: RunRecord, *, llm: LLMClient) -> StepExecutionOutput:
+async def run_plan_step(
+    run: RunRecord,
+    *,
+    llm: LLMClient,
+    wiki_memory: dict | None = None,
+) -> StepExecutionOutput:
     cfg = run.config_snapshot
     model = (cfg.get("llm") or {}).get("text_model", "deepseek-v4-pro")
     competitors = (cfg.get("retrieval") or {}).get("competitors") or []
@@ -30,6 +35,7 @@ async def run_plan_step(run: RunRecord, *, llm: LLMClient) -> StepExecutionOutpu
         window_start=run.window_start,
         window_end=run.window_end,
         competitors=competitors,
+        wiki_memory=wiki_memory,
     )
     plan, usage = await llm.complete_json(model, messages, PlanOutput)
 
