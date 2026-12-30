@@ -52,6 +52,16 @@ class PerspectiveDraftOutput(BaseModel):
     findings: list[DraftFinding] = Field(min_length=1)
 
 
+class GapReflectionOutput(BaseModel):
+    sufficient: bool
+    missing_aspects: Annotated[list[str], BeforeValidator(_trim_list(3))] = Field(
+        default_factory=list
+    )
+    follow_up_queries: Annotated[list[str], BeforeValidator(_trim_list(2))] = Field(
+        default_factory=list
+    )
+
+
 class GateVerdict(BaseModel):
     finding_index: int = Field(ge=0)
     passed: bool

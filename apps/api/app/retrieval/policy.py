@@ -56,6 +56,7 @@ DEFAULT_EXCLUDE_DOMAINS: list[str] = [
     "zhipin.com",
     "liepin.com",
     "51job.com",
+    "zhidatoudi.com",
     "tianyancha.com",
     "qcc.com",
     "bot.taobao.com",

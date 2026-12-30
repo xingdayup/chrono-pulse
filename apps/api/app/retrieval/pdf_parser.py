@@ -95,6 +95,8 @@ def parse_pdf(
     doc: FetchedDoc,
     *,
     fallback_title: str | None = None,
+    fallback_date: date | None = None,
+    fallback_publisher: str | None = None,
     max_pages: int = _DEFAULT_MAX_PAGES,
 ) -> ParsedDoc:
     """Parse PDF text & tables with page anchors (figure cropping/VLM deferred)."""
@@ -165,8 +167,8 @@ def parse_pdf(
     usable_meta_title = "" if _is_generic_pdf_title(meta_title) else meta_title
     clean_fallback = (fallback_title or "").strip()
     title = usable_meta_title or clean_fallback or _fallback_title_from_url(doc.final_url)
-    published_at = _extract_pdf_date(metadata, doc.final_url)
-    publisher = urlparse(doc.final_url).netloc or None
+    published_at = fallback_date or _extract_pdf_date(metadata, doc.final_url)
+    publisher = fallback_publisher or urlparse(doc.final_url).netloc or None
 
     return ParsedDoc(
         url=doc.final_url,

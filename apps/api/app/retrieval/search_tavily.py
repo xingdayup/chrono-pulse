@@ -33,6 +33,7 @@ class SearchHit:
     published_date: str | None = None
     score: float = 0.0
     channel: str = "OPEN"
+    publisher_hint: str | None = None
 
 
 class Searcher(Protocol):

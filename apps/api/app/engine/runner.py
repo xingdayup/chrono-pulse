@@ -16,6 +16,7 @@ from app.engine.steps.plan import run_plan_step
 from app.engine.steps.synthesis import run_synthesis_step
 from app.engine.store import RunRecord, RunRepository, StepRecord
 from app.llm.deepseek import LLMClient
+from app.retrieval.cninfo import DisclosureClient
 from app.retrieval.search_tavily import Searcher
 from app.storage.artifact_store import ArtifactStore
 
@@ -38,6 +39,7 @@ class Runner:
         repo: RunRepository,
         searcher: Searcher,
         llm: LLMClient,
+        disclosure_client: DisclosureClient | None = None,
         artifact_store: ArtifactStore | None = None,
         fetcher: FetcherFn | None = None,
         max_transient_retries: int = 2,
@@ -47,6 +49,7 @@ class Runner:
         self._repo = repo
         self._searcher = searcher
         self._llm = llm
+        self._disclosure_client = disclosure_client
         self._artifact_store = artifact_store
         self._fetcher = fetcher
         self._max_transient_retries = max_transient_retries
@@ -184,6 +187,7 @@ class Runner:
                         plan_output=plan_step.output_json or {},
                         searcher=self._searcher,
                         llm=self._llm,
+                        disclosure_client=self._disclosure_client,
                         artifact_store=self._artifact_store,
                         fetcher=self._fetcher,
                     )

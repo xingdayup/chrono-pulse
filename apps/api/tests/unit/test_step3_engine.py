@@ -18,9 +18,11 @@ from app.db.enums import (
 )
 from app.engine.runner import Runner
 from app.llm.deepseek import DeepSeekClient
+from app.retrieval.search_tavily import SearchHit
 from app.schemas.config import EffectiveConfig
 from app.schemas.llm_io import PlanOutput
 from tests.fakes import (
+    FakeDisclosureClient,
     FakeLLMClient,
     FakeSearcher,
     InMemoryRunRepository,
@@ -218,3 +220,53 @@ async def test_deepseek_client_parses_fenced_json_and_maps_429() -> None:
         with pytest.raises(StepExecutionError) as exc_info:
             await rl_client.complete_json("deepseek-v4-pro", [], PlanOutput)
         assert exc_info.value.category == ErrorCategory.UPSTREAM_RATE_LIMIT.value
+
+
+@pytest.mark.asyncio
+async def test_cninfo_injection_and_one_round_gap_reflection_followup() -> None:
+    repo = InMemoryRunRepository()
+    run = _create_sample_run(repo)
+    searcher = FakeSearcher()
+    # Trigger 1-round gap reflection ONLY for POLITICS; verify other 4 stay at 0 followups
+    llm = FakeLLMClient(trigger_reflection_for={StepName.POLITICS.value})
+    cninfo_url = "https://static.cninfo.com.cn/finalpage/2026-11-26/1225691371.html"
+    disclosure = FakeDisclosureClient(
+        hits_by_code={
+            "000999": [
+                SearchHit(
+                    url=cninfo_url,
+                    title="华润三九：2026年11月投资者关系活动记录表",
+                    snippet="华润三九公开调研纪要",
+                    published_date="2026-11-26",
+                    channel="CNINFO",
+                    publisher_hint="巨潮资讯（华润三九）",
+                )
+            ]
+        }
+    )
+
+    runner = Runner(
+        repo=repo,
+        searcher=searcher,
+        llm=llm,
+        disclosure_client=disclosure,
+        fetcher=build_fake_html_fetcher(),
+        retry_base_delay_s=0.0,
+    )
+    ok = await runner.start(run.id)
+    assert ok is True
+
+    steps = await repo.get_steps(run.id)
+    pol_out = steps[StepName.POLITICS.value].output_json
+    assert pol_out["reflection_triggered"] is True
+    assert pol_out["followup_docs_added"] == 1
+    assert pol_out["sources_parsed"] == 2  # Round-1 doc + 1 follow-up doc
+    assert (
+        llm.calls.count("GapReflectionOutput") == 5
+    )  # strictly 1 reflection check per perspective
+
+    comp_out = steps[StepName.COMPANY.value].output_json
+    assert comp_out["cninfo_hits"] == 1
+    assert comp_out["cninfo_docs_parsed"] == 1
+    assert comp_out["reflection_triggered"] is False
+    assert ["000999"] in disclosure.calls

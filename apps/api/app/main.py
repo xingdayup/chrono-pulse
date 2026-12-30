@@ -22,6 +22,7 @@ from app.db.session import create_engine_and_sessionmaker
 from app.engine.runner import Runner
 from app.engine.store import PostgresRunRepository
 from app.llm.deepseek import DeepSeekClient
+from app.retrieval.cninfo import CninfoClient
 from app.retrieval.search_tavily import TavilySearcher
 from app.routers import admin_auth, admin_reports, admin_runs, public
 from app.services.portal_store import PortalStore, PostgresPortalStore
@@ -56,6 +57,7 @@ def create_app(
                     env.deepseek_api_key.get_secret_value(),
                     base_url=env.deepseek_base_url,
                 ),
+                disclosure_client=CninfoClient(),
                 artifact_store=app.state.artifact_store,
             )
         else:

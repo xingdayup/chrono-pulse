@@ -50,6 +50,7 @@ from app.schemas.config import EffectiveConfig
 from app.schemas.llm_io import (
     CitationRef,
     DraftFinding,
+    GapReflectionOutput,
     GateVerdict,
     PerspectiveDraftOutput,
     PerspectivePlan,
@@ -403,10 +404,42 @@ class FakeSearcher:
             ),
         }
         url_map.update(self.url_overrides)
+        if "FOLLOWUP" in q.query:
+            return [
+                SearchHit(
+                    url="https://www.nhc.gov.cn/art/2026/11/22/followup_policy.html",
+                    title="国家卫健委补充细则",
+                    snippet="补充检索命中的细则",
+                    channel=channel,
+                )
+            ]
         for key, (url, title) in url_map.items():
             if key in q.query:
                 return [SearchHit(url=url, title=title, snippet=title, channel=channel)]
         return []
+
+
+@dataclass
+class FakeDisclosureClient:
+    """Offline mock for CninfoClient returning deterministic statutory disclosure hits."""
+
+    hits_by_code: dict[str, list[SearchHit]] = field(default_factory=dict)
+    calls: list[list[str]] = field(default_factory=list)
+
+    async def fetch_disclosures(
+        self,
+        tickers,
+        *,
+        start_date: date,
+        end_date: date,
+        max_per_ticker: int = 3,
+    ) -> list[SearchHit]:
+        codes = [t.code for t in tickers]
+        self.calls.append(codes)
+        out: list[SearchHit] = []
+        for code in codes:
+            out.extend(self.hits_by_code.get(code, [])[:max_per_ticker])
+        return out
 
 
 class InMemoryPortalStore:
@@ -687,16 +720,18 @@ def build_fake_html_fetcher(
 
 
 class FakeLLMClient:
-    """Deterministic LLM double supporting citation-repair and semantic-rejection scenarios."""
+    """Deterministic LLM double supporting reflection, citation-repair, and gate-rejection tests."""
 
     def __init__(
         self,
         *,
         bad_citation_once_for: set[str] | None = None,
         reject_perspectives_in_gate: set[str] | None = None,
+        trigger_reflection_for: set[str] | None = None,
     ) -> None:
         self.bad_citation_once_for = set(bad_citation_once_for or ())
         self.reject_perspectives_in_gate = set(reject_perspectives_in_gate or ())
+        self.trigger_reflection_for = set(trigger_reflection_for or ())
         self.calls: list[str] = []
 
     async def complete_json(
@@ -726,6 +761,19 @@ class FakeLLMClient:
                     for s in PERSPECTIVE_STEPS
                 ],
             )
+            return out, usage  # type: ignore[return-value]
+
+        if schema is GapReflectionOutput:
+            payload = json.loads(messages[-1]["content"])
+            persp = payload["perspective"]
+            if persp in self.trigger_reflection_for:
+                out = GapReflectionOutput(
+                    sufficient=False,
+                    missing_aspects=[f"{persp}缺少细则数据"],
+                    follow_up_queries=[f"FOLLOWUP {persp} 2026年11月"],
+                )
+            else:
+                out = GapReflectionOutput(sufficient=True, missing_aspects=[], follow_up_queries=[])
             return out, usage  # type: ignore[return-value]
 
         if schema is PerspectiveDraftOutput:

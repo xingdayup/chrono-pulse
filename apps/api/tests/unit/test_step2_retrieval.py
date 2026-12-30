@@ -10,6 +10,7 @@ import pytest
 
 from app.core.errors import StepExecutionError
 from app.db.enums import ErrorCategory, EvidenceSourceType, StepName
+from app.retrieval.cninfo import CninfoClient, TickerSpec, is_relevant_fulltext_title
 from app.retrieval.guards import canonicalize_url, looks_like_spam_hit
 from app.retrieval.html_parser import parse_html
 from app.retrieval.pdf_parser import parse_pdf
@@ -303,3 +304,64 @@ def test_parse_pdf_falls_back_from_generic_presentation_title() -> None:
     )
     parsed = parse_pdf(fetched, fallback_title="华润三九2026年11月深度研究报告")
     assert parsed.title == "华润三九2026年11月深度研究报告"
+
+
+@pytest.mark.asyncio
+async def test_cninfo_client_prioritizes_relation_and_filters_housekeeping_filings() -> None:
+    assert is_relevant_fulltext_title("关于回购股份的进展公告") is False
+    assert is_relevant_fulltext_title("开展以套期保值为目的的外汇衍生品交易的公告") is False
+    assert is_relevant_fulltext_title("关于人工智能医疗器械获批注册证的公告") is True
+
+    ts_ms = 1795651200000  # 2026-11-26 UTC+8
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.content.decode("utf-8")
+        if "tabName=relation" in body:
+            return httpx.Response(
+                200,
+                json={
+                    "announcements": [
+                        {
+                            "secName": "华润三九",
+                            "announcementTitle": "2026年11月投资者关系活动记录表",
+                            "adjunctUrl": "finalpage/2026-11-26/1225691371.PDF",
+                            "announcementTime": ts_ms,
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "announcements": [
+                    {
+                        "secName": "华润三九",
+                        "announcementTitle": "关于回购股份的进展公告",
+                        "adjunctUrl": "finalpage/2026-11-20/noise.PDF",
+                        "announcementTime": ts_ms,
+                    },
+                    {
+                        "secName": "华润三九",
+                        "announcementTitle": "关于开展中医药数智化战略合作的公告",
+                        "adjunctUrl": "finalpage/2026-11-22/ai_coop.PDF",
+                        "announcementTime": ts_ms,
+                    },
+                ]
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = CninfoClient(client=http)
+        hits = await client.fetch_disclosures(
+            [TickerSpec(code="000999", name="华润三九", column="szse")],
+            start_date=date(2026, 11, 1),
+            end_date=date(2026, 11, 30),
+            max_per_ticker=3,
+        )
+
+    assert len(hits) == 2
+    assert hits[0].channel == "CNINFO"
+    assert "投资者关系活动记录表" in hits[0].title
+    assert hits[0].publisher_hint == "巨潮资讯（华润三九）"
+    assert hits[0].url == "https://static.cninfo.com.cn/finalpage/2026-11-26/1225691371.PDF"
+    assert "数智化战略合作" in hits[1].title

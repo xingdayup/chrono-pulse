@@ -43,6 +43,38 @@ def build_plan_messages(
     return [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
 
 
+def build_gap_reflection_messages(
+    *,
+    perspective: str,
+    topic: str,
+    window_start: date,
+    window_end: date,
+    focus_questions: list[str],
+    round1_summaries: list[dict],
+) -> list[dict[str, str]]:
+    role_desc = PERSPECTIVE_ROLES.get(perspective, perspective)
+    sys_msg = (
+        f"你是健康AI情报质量评审员，正在评估【{role_desc}】第一轮已抓到资料的完整度。\n"
+        "请判断现有资料是否已经足以在研究时间窗内回答核心聚焦问题：\n"
+        "- 若已有高质量窗口内信源覆盖关键问题，请返回 sufficient=true，不要多余追搜；\n"
+        "- 若存在明显信息缺口（如关键政策原文/具体数据缺失、重点竞品遗漏、或首轮多为二手转述），"
+        "返回 sufficient=false，给出 1~2 条聚焦且与首轮不重复的精准中文补搜词。\n"
+        '仅输出严格JSON：{"sufficient": bool, "missing_aspects": [str], '
+        '"follow_up_queries": [str]}。'
+    )
+    user_payload = {
+        "topic": topic,
+        "perspective": perspective,
+        "window": f"{window_start} ~ {window_end}",
+        "focus_questions": focus_questions,
+        "round1_docs": round1_summaries,
+    }
+    return [
+        {"role": "system", "content": sys_msg},
+        {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+    ]
+
+
 def build_perspective_messages(
     *,
     perspective: str,
