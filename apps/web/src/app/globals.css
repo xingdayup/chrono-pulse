@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 :root {
+  --font-sans-sc: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-serif-sc: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --font-cormorant: "Cormorant Garamond", "Noto Serif SC", Georgia, serif;
   --paper: #ffffff;
   --porcelain: #f6f6f3;
   --ink: #121715;

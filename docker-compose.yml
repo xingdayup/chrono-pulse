@@ -19,5 +19,65 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    profiles: ["full"]
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: jiumai-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-jiumai}:${POSTGRES_PASSWORD:-jiumai_dev}@postgres:5432/${POSTGRES_DB:-jiumai}
+      ARTIFACT_DIR: /app/data/artifacts
+      FEISHU_GATEWAY_URL: http://feishu-gateway:8787
+      API_PORT: "8800"
+      TZ: Asia/Shanghai
+    ports:
+      - "${API_PORT:-8800}:8800"
+    volumes:
+      - jiumai_artifacts:/app/data/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    profiles: ["full"]
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: jiumai-web
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8800
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      TZ: Asia/Shanghai
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  feishu-gateway:
+    profiles: ["full"]
+    build:
+      context: ./apps/feishu-gateway
+      dockerfile: Dockerfile
+    container_name: jiumai-feishu-gateway
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      API_BASE_URL: http://api:8800
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_PORT: "8787"
+      TZ: Asia/Shanghai
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   jiumai_pgdata:
+  jiumai_artifacts:

@@ -11,7 +11,8 @@ from pathlib import Path
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_REPO_ROOT = Path(__file__).resolve().parents[4]
+_PARENTS = Path(__file__).resolve().parents
+_REPO_ROOT = _PARENTS[4] if len(_PARENTS) > 4 else _PARENTS[min(2, len(_PARENTS) - 1)]
 _DEFAULT_ENV_FILE = _REPO_ROOT / ".env"
 
 
