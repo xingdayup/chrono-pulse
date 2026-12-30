@@ -622,3 +622,43 @@ def test_clarify_decision_schema_allows_empty_fields_when_not_ready() -> None:
     assert parsed.question == ""
     assert parsed.window_start is None
     assert parsed.clarifying_question == "请问您想调研哪一场医疗AI会议？"
+
+
+def test_feishu_cards_populate_all_platform_urls_and_https_footer() -> None:
+    from app.schemas.api import ReportAdminDetailDTO
+
+    rep = ReportAdminDetailDTO(
+        id=12,
+        run_id=12,
+        slug="monthly-2026-12",
+        status="READY_FOR_REVIEW",
+        title="2026年12月月报",
+        summary="核心摘要",
+        draft_markdown="# test",
+        draft_version=1,
+        published_markdown=None,
+        published_version=0,
+        published_at=None,
+        review_note=None,
+        wiki_sync_status="NOT_APPLICABLE",
+        findings=[],
+        evidences=[],
+    )
+    https_card = build_review_card(report=rep, public_base_url="https://intel.example.com/")
+    open_btns = [
+        el
+        for el in https_card["body"]["elements"]
+        if el.get("tag") == "button" and el["behaviors"][0]["type"] == "open_url"
+    ]
+    assert len(open_btns) == 1
+    beh = open_btns[0]["behaviors"][0]
+    expected_url = "https://intel.example.com/review/12"
+    assert beh["default_url"] == expected_url
+    assert beh["pc_url"] == expected_url
+    assert beh["ios_url"] == expected_url
+    assert beh["android_url"] == expected_url
+    assert expected_url in https_card["body"]["elements"][0]["content"]
+    assert "本机地址" not in https_card["body"]["elements"][0]["content"]
+
+    local_card = build_review_card(report=rep, public_base_url="http://localhost:3000")
+    assert "本机地址" in local_card["body"]["elements"][0]["content"]

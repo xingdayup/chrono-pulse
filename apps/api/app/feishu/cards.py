@@ -36,6 +36,27 @@ def _base_card(
     }
 
 
+def _is_local_url(url: str) -> bool:
+    lowered = url.strip().lower()
+    return (
+        lowered.startswith("http://localhost")
+        or lowered.startswith("http://127.0.0.1")
+        or lowered.startswith("https://localhost")
+        or lowered.startswith("https://127.0.0.1")
+    )
+
+
+def _link_footer_markdown(label: str, url: str) -> str:
+    base_line = f"🔗 **{label}**：[{url}]({url})"
+    if _is_local_url(url):
+        return (
+            f"{base_line}\n"
+            "<font color='grey'>提示：当前为本机地址，如飞书内拦截请复制到电脑浏览器打开；"
+            "公网 HTTPS 部署后在 `.env` 配置 `PUBLIC_BASE_URL` 即可全端直跳。</font>"
+        )
+    return base_line
+
+
 def _open_url_button(label: str, url: str, *, btn_type: str = "default") -> dict[str, Any]:
     return {
         "tag": "button",
@@ -45,9 +66,9 @@ def _open_url_button(label: str, url: str, *, btn_type: str = "default") -> dict
             {
                 "type": "open_url",
                 "default_url": url,
-                "pc_url": "",
-                "ios_url": "",
-                "android_url": "",
+                "pc_url": url,
+                "ios_url": url,
+                "android_url": url,
             }
         ],
     }
@@ -107,6 +128,7 @@ def build_review_card(
             f"- [{c.conflict_type}] {c.entity_name}：{c.summary[:80]}" for c in changes[:5]
         ]
         md_parts.append("**跨月变化与冲突提醒**：\n" + "\n".join(conflict_lines))
+    md_parts.append(_link_footer_markdown("网页审校链接", review_url))
 
     elements: list[dict[str, Any]] = [
         {"tag": "markdown", "content": "\n\n".join(md_parts)},
@@ -159,7 +181,8 @@ def build_published_card(
             "tag": "markdown",
             "content": (
                 f"报告已正式发布至公开情报站（**v{report.published_version}**，{pub_time}）。\n"
-                "纵向时序知识库（Wiki）正在后台增量同步。"
+                "纵向时序知识库（Wiki）正在后台增量同步。\n\n"
+                + _link_footer_markdown("公开报告链接", public_url)
             ),
         },
         _open_url_button("🌐 查看公开报告", public_url, btn_type="primary"),
@@ -187,7 +210,8 @@ def build_rejected_card(
             "tag": "markdown",
             "content": (
                 "该草稿已标记为 **暂不发布**，未向公开站暴露。"
-                f"后续可随时在网页修改后重新发布。{note_line}"
+                f"后续可随时在网页修改后重新发布。{note_line}\n\n"
+                + _link_footer_markdown("网页修改链接", review_url)
             ),
         },
         _open_url_button("✏️ 前往网页修改草稿", review_url, btn_type="default"),
@@ -216,7 +240,8 @@ def build_accepted_card(
                 f"**研究问题**：{run.question}\n"
                 f"**时间窗口**：`{run.window_start}` ~ `{run.window_end}`\n"
                 f"**任务编号**：`#{run.id}`（`{run.slug}`）\n\n"
-                "五情并行调研引擎已启动，完成后将自动推送审校卡片至指定审核人。"
+                "五情并行调研引擎已启动，完成后将自动推送审校卡片至指定审核人。\n\n"
+                + _link_footer_markdown("任务进度台", runs_url)
             ),
         },
         _open_url_button("📊 查看运行进度", runs_url, btn_type="default"),
@@ -252,7 +277,8 @@ def build_failure_alert_card(
                 "**失败步骤归因**：\n"
                 + "\n".join(step_lines)
                 + "\n\n已阻止残缺报告出稿，可在运维台排查后点击"
-                + " **「断点续跑」**（自动跳过已成功步骤）。"
+                + " **「断点续跑」**（自动跳过已成功步骤）。\n\n"
+                + _link_footer_markdown("任务运维台", runs_url)
             ),
         },
         _open_url_button("🔧 打开任务台断点续跑", runs_url, btn_type="primary"),
