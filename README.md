@@ -7,7 +7,7 @@
 - **飞书会议/事件专题调研（`SPECIAL` + ReAct 澄清）**：在飞书私聊或群内 `@九脉` 指定会议/事件，Agent 轻量预检索并在信息不足时主动反问澄清（最多 1~2 轮），随后启动五情专题调研。
 - **飞书审核闭环与公开站实时发布**：生成草稿后推送飞书互动卡片给指定审核人，支持飞书一键「✅ 通过并发布」（<3s 响应）、「❌ 暂不发布」或进入网页审校页微调 Markdown 后实时上线公开站。
 - **纵向时序知识库与跨月冲突 Lint**：每期发布后自动增量归档政策/竞品/临床/华润三九纵向台账，检测征求意见稿→正式发布演进与多源口径冲突，为下月提供 Memory-Aware 增量检索。
-- **多模态解析与断点续跑**：内置 `PyMuPDF + pdfplumber` 表格/图表解析 + 预算可控的 `deepseek-flash` 按需看图 + SSRF 安全抓取 + PostgreSQL Checkpoint 断点续跑。
+- **多模态解析与断点续跑**：内置 `pdfplumber + pypdfium2`（PDF 表格/图表裁剪）与 `trafilatura + htmldate`（网页正文与中文日期）全商业友好解析栈 + 预算可控的 `deepseek-flash` 按需看图 + SSRF 安全抓取 + PostgreSQL Checkpoint 断点续跑。
 
 ## 文档索引
 - 产品需求文档：[docs/PRD.md](docs/PRD.md)

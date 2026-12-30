@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: jiumai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jiumai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jiumai_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-jiumai}
+      TZ: Asia/Shanghai
+    ports:
+      - "${POSTGRES_PORT:-55433}:5432"
+    volumes:
+      - jiumai_pgdata:/var/lib/postgresql/data
+      - ./scripts/postgres-init.sql:/docker-entrypoint-initdb.d/01-create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jiumai} -d ${POSTGRES_DB:-jiumai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  jiumai_pgdata:
