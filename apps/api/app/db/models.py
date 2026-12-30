@@ -27,7 +27,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.clock import utc_now
 from app.db.base import Base
-from app.db.enums import ClaimStatus, ReportStatus, RunStatus, StepStatus, WikiSyncStatus
+from app.db.enums import (
+    ClaimStatus,
+    ReportStatus,
+    RunStatus,
+    SessionState,
+    StepStatus,
+    WikiSyncStatus,
+)
 
 
 class ResearchRun(Base):
@@ -308,3 +315,47 @@ class KnowledgeConflict(Base):
     )
 
     entity: Mapped[KnowledgeEntity] = relationship(back_populates="conflicts")
+
+
+class FeishuSession(Base):
+    __tablename__ = "feishu_sessions"
+    __table_args__ = (
+        Index("ix_feishu_sessions_chat_user_state", "chat_id", "user_open_id", "state"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chat_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    chat_type: Mapped[str] = mapped_column(String(32), nullable=False, default="p2p")
+    user_open_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    state: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=SessionState.CLARIFYING.value
+    )
+    turns_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    presearch_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    round_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    run_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("research_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class InboundEvent(Base):
+    __tablename__ = "inbound_events"
+    __table_args__ = (
+        UniqueConstraint("source", "event_key", name="uq_inbound_events_source_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )

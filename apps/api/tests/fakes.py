@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -565,6 +566,29 @@ class InMemoryPortalStore:
             config_snapshot=config_snapshot,
         )
         return self._run_detail(rec.id), created
+
+    async def create_special_run(
+        self,
+        *,
+        topic: str,
+        question: str,
+        window_start: date,
+        window_end: date,
+        config_snapshot: dict[str, Any],
+        feishu_context: dict[str, Any] | None = None,
+    ) -> RunDetailDTO:
+        slug = f"special-{window_end.strftime('%Y%m%d')}-{secrets.token_hex(3)}"
+        rec, _ = self._repo.create_run(
+            run_type=RunType.SPECIAL.value,
+            slug=slug,
+            topic=topic,
+            question=question,
+            window_start=window_start,
+            window_end=window_end,
+            idempotency_key=slug,
+            config_snapshot=config_snapshot,
+        )
+        return self._run_detail(rec.id)
 
     async def list_runs(self, *, status: str | None = None) -> list[RunSummaryDTO]:
         out: list[RunSummaryDTO] = []

@@ -44,6 +44,8 @@ class Runner:
         wiki_service: WikiService | None = None,
         artifact_store: ArtifactStore | None = None,
         fetcher: FetcherFn | None = None,
+        on_run_ready: Callable[[int, int], Awaitable[None]] | None = None,
+        on_run_failed: Callable[[int], Awaitable[None]] | None = None,
         max_transient_retries: int = 2,
         retry_base_delay_s: float = 0.5,
         concurrency_limit: int = 1,
@@ -55,6 +57,8 @@ class Runner:
         self._wiki_service = wiki_service
         self._artifact_store = artifact_store
         self._fetcher = fetcher
+        self._on_run_ready = on_run_ready
+        self._on_run_failed = on_run_failed
         self._max_transient_retries = max_transient_retries
         self._retry_base_delay_s = retry_base_delay_s
         self._semaphore = asyncio.Semaphore(concurrency_limit)
@@ -143,6 +147,15 @@ class Runner:
             )
             return False
 
+    async def _fail_run(self, run_id: int) -> bool:
+        await self._repo.mark_run_failed(run_id)
+        if self._on_run_failed is not None:
+            try:
+                await self._on_run_failed(run_id)
+            except Exception:
+                pass
+        return False
+
     async def _execute(self, run_id: int) -> bool:
         async with self._semaphore:
             run = await self._repo.get_run(run_id)
@@ -175,8 +188,7 @@ class Runner:
 
                 ok = await self._execute_step_guarded(run_id, StepName.PLAN, plan_hash, _do_plan)
                 if not ok:
-                    await self._repo.mark_run_failed(run_id)
-                    return False
+                    return await self._fail_run(run_id)
 
             steps = await self._repo.get_steps(run_id)
             plan_step = steps[StepName.PLAN.value]
@@ -212,8 +224,7 @@ class Runner:
                 *(_run_one_perspective(s) for s in PERSPECTIVE_STEPS)
             )
             if not all(persp_results):
-                await self._repo.mark_run_failed(run_id)
-                return False
+                return await self._fail_run(run_id)
 
             steps = await self._repo.get_steps(run_id)
             persp_hashes = {s.value: (steps[s.value].output_hash or "") for s in PERSPECTIVE_STEPS}
@@ -242,8 +253,7 @@ class Runner:
                     run_id, StepName.EVIDENCE_GATE, gate_hash, _do_gate
                 )
                 if not ok:
-                    await self._repo.mark_run_failed(run_id)
-                    return False
+                    return await self._fail_run(run_id)
 
             steps = await self._repo.get_steps(run_id)
             gate_step = steps[StepName.EVIDENCE_GATE.value]
@@ -274,14 +284,18 @@ class Runner:
 
                 ok = await self._execute_step_guarded(run_id, StepName.SYNTHESIS, syn_hash, _do_syn)
                 if not ok:
-                    await self._repo.mark_run_failed(run_id)
-                    return False
+                    return await self._fail_run(run_id)
 
             if draft_result:
-                await self._repo.mark_run_ready(
+                report_id = await self._repo.mark_run_ready(
                     run_id,
                     title=draft_result["title"],
                     summary=draft_result["summary"],
                     draft_markdown=draft_result["draft_markdown"],
                 )
+                if self._on_run_ready is not None:
+                    try:
+                        await self._on_run_ready(run_id, report_id)
+                    except Exception:
+                        pass
             return True

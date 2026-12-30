@@ -255,3 +255,35 @@ class AdminSettingsResponseDTO(BaseModel):
 class UpdateSettingSectionRequest(BaseModel):
     value: dict[str, Any]
     expected_version: int = Field(ge=0)
+
+
+# --- Internal Feishu Gateway -> API DTOs ---
+
+
+class InternalFeishuMessageRequest(BaseModel):
+    event_id: str = Field(default="", max_length=160)
+    message_id: str = Field(min_length=1, max_length=160)
+    chat_id: str = Field(min_length=1, max_length=128)
+    chat_type: str = Field(default="p2p", max_length=32)
+    sender_open_id: str = Field(min_length=1, max_length=128)
+    text: str = Field(default="")
+    mentioned_bot: bool = False
+    wait: bool = Field(
+        default=False,
+        description="Await clarifier turn synchronously (useful for tests).",
+    )
+
+
+class InternalFeishuMessageResponse(BaseModel):
+    status: str
+    detail: str | None = None
+
+
+class InternalFeishuCardActionRequest(BaseModel):
+    event_id: str = Field(min_length=1, max_length=160)
+    operator_open_id: str = Field(min_length=1, max_length=128)
+    action: str = Field(pattern=r"^(publish|reject)$")
+    report_id: int = Field(ge=1)
+    draft_version: int = Field(ge=1)
+    open_message_id: str | None = None
+    note: str = Field(default="")

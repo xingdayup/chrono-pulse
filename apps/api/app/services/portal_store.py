@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Protocol
 
 from sqlalchemy import or_, select
@@ -73,6 +75,16 @@ class PortalStore(Protocol):
     async def create_monthly_run(
         self, month: str, config_snapshot: dict[str, Any]
     ) -> tuple[RunDetailDTO, bool]: ...
+    async def create_special_run(
+        self,
+        *,
+        topic: str,
+        question: str,
+        window_start: date,
+        window_end: date,
+        config_snapshot: dict[str, Any],
+        feishu_context: dict[str, Any] | None = None,
+    ) -> RunDetailDTO: ...
     async def list_runs(self, *, status: str | None = None) -> list[RunSummaryDTO]: ...
     async def get_run_detail(self, run_id: int) -> RunDetailDTO: ...
     async def get_admin_report(self, report_id: int) -> ReportAdminDetailDTO: ...
@@ -325,6 +337,35 @@ class PostgresPortalStore:
                     )
                 ).scalar_one()
                 return await self._build_run_detail(session, existing), False
+
+    async def create_special_run(
+        self,
+        *,
+        topic: str,
+        question: str,
+        window_start: date,
+        window_end: date,
+        config_snapshot: dict[str, Any],
+        feishu_context: dict[str, Any] | None = None,
+    ) -> RunDetailDTO:
+        short_id = secrets.token_hex(3)
+        slug = f"special-{window_end.strftime('%Y%m%d')}-{short_id}"
+        async with self._sf() as session, session.begin():
+            run = ResearchRun(
+                run_type=RunType.SPECIAL.value,
+                slug=slug,
+                topic=topic[:256],
+                question=question,
+                window_start=window_start,
+                window_end=window_end,
+                status=RunStatus.PENDING.value,
+                idempotency_key=slug,
+                config_snapshot=config_snapshot,
+                feishu_context=feishu_context,
+            )
+            session.add(run)
+            await session.flush()
+            return await self._build_run_detail(session, run)
 
     async def list_runs(self, *, status: str | None = None) -> list[RunSummaryDTO]:
         async with self._sf() as session:

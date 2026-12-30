@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint with lifespan scheduler & startup recovery."""
+"""FastAPI application entrypoint with lifespan scheduler, Feishu notifier/clarifier & recovery."""
 
 from __future__ import annotations
 
@@ -22,8 +22,11 @@ from app.core.errors import (
 )
 from app.core.security import LoginRateLimiter
 from app.db.session import create_engine_and_sessionmaker
+from app.engine.clarifier import ClarifierService
 from app.engine.runner import Runner
 from app.engine.store import PostgresRunRepository
+from app.feishu.gateway_client import FeishuGatewayClient, HttpFeishuGatewayClient
+from app.feishu.store import FeishuStore, PostgresFeishuStore
 from app.llm.deepseek import DeepSeekClient
 from app.retrieval.cninfo import CninfoClient
 from app.retrieval.search_tavily import TavilySearcher
@@ -33,9 +36,11 @@ from app.routers import (
     admin_reports,
     admin_runs,
     admin_settings,
+    internal_feishu,
     public,
 )
 from app.scheduler import MonthlyScheduler
+from app.services.notifier import NotifierService
 from app.services.portal_store import PortalStore, PostgresPortalStore
 from app.storage.artifact_store import ArtifactStore
 from app.wiki.service import WikiService
@@ -57,6 +62,9 @@ def create_app(
     portal_store: PortalStore | None = None,
     runner: Runner | None = None,
     wiki_service: WikiService | None = None,
+    feishu_store: FeishuStore | None = None,
+    gateway_client: FeishuGatewayClient | None = None,
+    clarifier: ClarifierService | None = None,
     enable_scheduler: bool = True,
 ) -> FastAPI:
     env = settings or get_env_settings()
@@ -68,7 +76,12 @@ def create_app(
         app.state.login_limiter = LoginRateLimiter()
         app.state.bg_tasks = set()
 
+        effective_gateway: FeishuGatewayClient = gateway_client or HttpFeishuGatewayClient(
+            gateway_url=env.feishu_gateway_url,
+            internal_token=env.internal_gateway_token.get_secret_value(),
+        )
         engine = None
+
         if portal_store is None or runner is None:
             engine, session_factory = create_engine_and_sessionmaker(env)
             app.state.engine = engine
@@ -77,24 +90,62 @@ def create_app(
                 env.deepseek_api_key.get_secret_value(),
                 base_url=env.deepseek_base_url,
             )
+            tavily = TavilySearcher(env.tavily_api_key.get_secret_value())
             effective_wiki = wiki_service or WikiService(
                 repo=PostgresWikiRepository(session_factory),
                 llm=deepseek,
             )
-            app.state.wiki_service = effective_wiki
-            app.state.portal_store = portal_store or PostgresPortalStore(session_factory)
-            app.state.runner = runner or Runner(
+            effective_portal = portal_store or PostgresPortalStore(session_factory)
+            effective_feishu_store = feishu_store or PostgresFeishuStore(session_factory)
+            effective_notifier = NotifierService(
+                env=env, gateway=effective_gateway, feishu_store=effective_feishu_store
+            )
+
+            async def _on_ready(run_id: int, report_id: int) -> None:
+                rep_dto = await effective_portal.get_admin_report(report_id)
+                await effective_notifier.notify_run_ready(report=rep_dto, run_id=run_id)
+
+            async def _on_failed(run_id: int) -> None:
+                run_dto = await effective_portal.get_run_detail(run_id)
+                await effective_notifier.notify_run_failed(run_dto)
+
+            effective_runner = runner or Runner(
                 repo=PostgresRunRepository(session_factory),
-                searcher=TavilySearcher(env.tavily_api_key.get_secret_value()),
+                searcher=tavily,
                 llm=deepseek,
                 disclosure_client=CninfoClient(),
                 wiki_service=effective_wiki,
                 artifact_store=app.state.artifact_store,
+                on_run_ready=_on_ready,
+                on_run_failed=_on_failed,
             )
+            effective_clarifier = clarifier or ClarifierService(
+                env=env,
+                portal_store=effective_portal,
+                feishu_store=effective_feishu_store,
+                searcher=tavily,
+                llm=deepseek,
+                runner=effective_runner,
+                notifier=effective_notifier,
+                bg_tasks=app.state.bg_tasks,
+            )
+            app.state.wiki_service = effective_wiki
+            app.state.portal_store = effective_portal
+            app.state.runner = effective_runner
+            app.state.feishu_store = effective_feishu_store
+            app.state.notifier = effective_notifier
+            app.state.clarifier = effective_clarifier
         else:
             app.state.portal_store = portal_store
             app.state.runner = runner
             app.state.wiki_service = wiki_service
+            app.state.feishu_store = feishu_store
+            app.state.notifier = (
+                NotifierService(env=env, gateway=effective_gateway, feishu_store=feishu_store)
+                if feishu_store is not None
+                else None
+            )
+            app.state.clarifier = clarifier
 
         # Startup recovery: mark zombie RUNNING runs INTERRUPTED & resume pending Wiki syncs
         try:
@@ -142,7 +193,7 @@ def create_app(
             if engine is not None:
                 await engine.dispose()
 
-    app = FastAPI(title="JiuMai API", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="JiuMai API", version="0.3.0", lifespan=lifespan)
 
     @app.exception_handler(NotFoundError)
     async def _not_found(_req: Request, exc: NotFoundError) -> JSONResponse:
@@ -178,6 +229,7 @@ def create_app(
     app.include_router(admin_reports.router)
     app.include_router(admin_settings.router)
     app.include_router(admin_artifacts.router)
+    app.include_router(internal_feishu.router)
 
     return app
 

@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 
 from app.core.errors import ConfigError
-from app.deps import get_portal_store, get_wiki_service, require_admin
+from app.deps import get_notifier, get_portal_store, get_wiki_service, require_admin
 from app.schemas.api import (
     PublishReportRequest,
     RejectReportRequest,
@@ -16,6 +16,7 @@ from app.schemas.api import (
     UpdateDraftRequest,
     WikiSyncResultDTO,
 )
+from app.services.notifier import NotifierService
 from app.services.portal_store import Actor, PortalStore
 from app.wiki.service import WikiService
 
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/api/admin/reports", tags=["admin-reports"])
 AdminActor = Annotated[Actor, Depends(require_admin)]
 StoreDep = Annotated[PortalStore, Depends(get_portal_store)]
 WikiDep = Annotated[WikiService | None, Depends(get_wiki_service)]
+NotifierDep = Annotated[NotifierService | None, Depends(get_notifier)]
 
 
 async def _safe_wiki_sync(wiki: WikiService, report_id: int) -> None:
@@ -33,9 +35,27 @@ async def _safe_wiki_sync(wiki: WikiService, report_id: int) -> None:
         pass
 
 
+async def _safe_card_sync(notifier: NotifierService, report: ReportAdminDetailDTO) -> None:
+    try:
+        await notifier.sync_card_after_web_action(report)
+    except Exception:
+        pass
+
+
 def _schedule_wiki_sync(request: Request, wiki: WikiService, report_id: int) -> None:
     tasks: set[asyncio.Task] = request.app.state.bg_tasks
     task = asyncio.create_task(_safe_wiki_sync(wiki, report_id))
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
+def _schedule_card_sync(
+    request: Request, notifier: NotifierService | None, report: ReportAdminDetailDTO
+) -> None:
+    if notifier is None:
+        return
+    tasks: set[asyncio.Task] = request.app.state.bg_tasks
+    task = asyncio.create_task(_safe_card_sync(notifier, report))
     tasks.add(task)
     task.add_done_callback(tasks.discard)
 
@@ -72,6 +92,7 @@ async def publish_report(
     actor: AdminActor,
     store: StoreDep,
     wiki: WikiDep,
+    notifier: NotifierDep,
     wait_wiki: bool = False,
 ) -> ReportAdminDetailDTO:
     result = await store.publish_report(
@@ -79,6 +100,7 @@ async def publish_report(
         expected_version=body.expected_version,
         actor=actor,
     )
+    _schedule_card_sync(request, notifier, result)
     if wiki is not None:
         if wait_wiki:
             await _safe_wiki_sync(wiki, report_id)
@@ -112,12 +134,16 @@ async def sync_report_wiki(
 async def reject_report(
     report_id: int,
     body: RejectReportRequest,
+    request: Request,
     actor: AdminActor,
     store: StoreDep,
+    notifier: NotifierDep,
 ) -> ReportAdminDetailDTO:
-    return await store.reject_report(
+    result = await store.reject_report(
         report_id,
         note=body.note,
         expected_version=body.expected_version,
         actor=actor,
     )
+    _schedule_card_sync(request, notifier, result)
+    return result

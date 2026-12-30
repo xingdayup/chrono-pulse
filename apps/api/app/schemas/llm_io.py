@@ -118,3 +118,13 @@ class ClaimLintRelation(BaseModel):
 
 class EntityLintOutput(BaseModel):
     relations: list[ClaimLintRelation] = Field(default_factory=list)
+
+
+class ClarifyDecisionOutput(BaseModel):
+    ready: bool
+    topic: str = Field(min_length=2, max_length=200)
+    question: str = Field(min_length=4, max_length=1000)
+    window_start: date | None = None
+    window_end: date | None = None
+    clarifying_question: str | None = None
+    reason: str = Field(default="")

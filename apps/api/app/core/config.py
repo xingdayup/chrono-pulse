@@ -51,11 +51,12 @@ class EnvSettings(BaseSettings):
     monthly_schedule_cron: str = Field(default="0 9 1 * *")
     monthly_schedule_timezone: str = Field(default="Asia/Shanghai")
 
-    # Feishu (deferred in minimal loop, retained for env parity)
+    # Feishu Enterprise Self-Built App & Local Gateway
     feishu_app_id: str = Field(default="")
     feishu_app_secret: SecretStr = Field(default=SecretStr(""))
     feishu_reviewer_open_id: str = Field(default="")
     feishu_allowed_open_ids: str = Field(default="")
+    feishu_gateway_url: str = Field(default="http://127.0.0.1:8787")
     internal_gateway_token: SecretStr = Field(default=SecretStr(""))
 
     def resolved_artifact_dir(self) -> Path:
